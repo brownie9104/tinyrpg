@@ -1,34 +1,69 @@
 (function () {
     class Projectile {
-        constructor(x, y, dx, dy) {
+        constructor(x, y, dx, dy, options = {}) {
             this.x = x;
             this.y = y;
             this.dx = dx;
             this.dy = dy;
-            this.speed = 100; // ms per cell
+            this.speed = options.speed || 100; // ms per cell
             this.moveTimer = 0;
-            this.damage = 5;
+            this.damage = options.damage || 5;
             this.isDead = false;
+            this.type = options.type || 'normal';
+            this.target = options.target || null; // Homing Target
+            this.onHit = options.onHit || null; // Callback on hit
+            this.isEnemy = options.isEnemy || false;
+            this.passWall = options.passWall || false; // Allow passing through walls
+            this.source = options.source || null; // Source of projectile
 
             // Determine Char based on direction
-            if (dx !== 0) this.char = '-';
-            else if (dy !== 0) this.char = '|';
-            // Diagonals if needed
-            if (dx !== 0 && dy !== 0) {
-                if ((dx > 0 && dy > 0) || (dx < 0 && dy < 0)) this.char = '\\';
-                else this.char = '/';
+            if (this.target) {
+                this.char = '*'; // Magic ball
+                this.color = '#88f';
+            } else {
+                if (dx !== 0) this.char = '-';
+                else if (dy !== 0) this.char = '|';
+                if (dx !== 0 && dy !== 0) {
+                    if ((dx > 0 && dy > 0) || (dx < 0 && dy < 0)) this.char = '\\';
+                    else this.char = '/';
+                }
+                this.color = options.color || '#fff';
             }
-
-            this.color = '#fff';
         }
 
         update(dt, map, scene) {
             if (this.isDead) return;
 
+            // Homing Logic
+            if (this.target) {
+                if (this.target.isDead) { // Target died before hit
+                    this.isDead = true;
+                    return;
+                }
+                const dx = this.target.x - this.x;
+                const dy = this.target.y - this.y;
+                const dist = Math.abs(dx) + Math.abs(dy);
+
+                if (dist === 0) {
+                    // Hit Loop handled below or force match
+                    // Just let move loop handle 'step into'
+                }
+
+                // Recalculate direction towards target
+                // Normalize to 1 step
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    this.dx = Math.sign(dx);
+                    this.dy = 0;
+                } else {
+                    this.dx = 0;
+                    this.dy = Math.sign(dy);
+                }
+            }
+
             // Trail Visual
             if (scene.vfx) {
                 // Determine trail color based on type (Raw RGB for dynamic alpha)
-                const color = this.type === 'projectile-explode' ? '255, 165, 0' : '200, 200, 200';
+                const color = this.type === 'projectile-explode' ? '255, 165, 0' : (this.type === 'chain' ? '100, 100, 255' : '200, 200, 200');
                 scene.vfx.addEffect(this.x, this.y, color, 200);
             }
 
@@ -38,14 +73,36 @@
                 this.x += this.dx;
                 this.y += this.dy;
 
-                // Wall Collision
-                if (!map.isPassable(this.x, this.y)) {
+                // Hit Logic for Homing
+                if (this.target && this.x === this.target.x && this.y === this.target.y) {
                     this.isDead = true;
-                    if (this.type === 'projectile-explode') {
-                        this.explode(map, scene);
-                        this.hit = true;
+                    if (this.onHit) {
+                        this.onHit(scene, this.target, this);
+                    } else {
+                        // Default damage if no custom onHit
+                        if (window.MugRPG.SkillSystem.isValidTarget(this.source, this.target)) {
+                            const isDead = this.target.takeDamage(this.damage);
+                            scene.addFloatingText(this.target.x, this.target.y, `${this.damage}`, '#ff0');
+                            if (scene.vfx) scene.vfx.playEffect('hit', this.target.x, this.target.y);
+                            if (isDead) scene.onMonsterDeath(this.target);
+                        }
                     }
                     return;
+                }
+
+                // Wall Collision (Non-homing usually, but homing too)
+                if (!map.isPassable(this.x, this.y)) {
+                    // For Chain Projectiles or spectral arrows
+                    if (this.passWall) {
+                        // Just continue
+                    } else {
+                        this.isDead = true;
+                        if (this.type === 'projectile-explode') {
+                            this.explode(map, scene);
+                            this.hit = true;
+                        }
+                        return;
+                    }
                 }
             }
         }
@@ -66,18 +123,15 @@
                     // Optimization: Use getMonsterAt
                     const monster = map.getMonsterAt(tx, ty);
                     if (monster) {
-                        const isDead = monster.takeDamage(this.damage);
-                        if (scene) {
-                            scene.addFloatingText(monster.x, monster.y, `${this.damage}`, '#ff0');
-                            if (scene.vfx) scene.vfx.playEffect('hit', monster.x, monster.y);
-                            scene.log(`${monster.name} caught in explosion: -${this.damage}`);
-                            if (isDead) {
-                                scene.player.gainExp(10 * monster.maxHp);
-                                scene.log(`${monster.name} dies!`);
-                                if (window.MugRPG.QuestSystem) {
-                                    window.MugRPG.QuestSystem.checkProgress(scene.player, monster.name);
+                        if (window.MugRPG.SkillSystem.isValidTarget(this.source, monster)) {
+                            const isDead = monster.takeDamage(this.damage);
+                            if (scene) {
+                                scene.addFloatingText(monster.x, monster.y, `${this.damage}`, '#ff0');
+                                if (scene.vfx) scene.vfx.playEffect('hit', monster.x, monster.y);
+                                scene.log(`${monster.name} caught in explosion: -${this.damage}`);
+                                if (isDead) {
+                                    scene.onMonsterDeath(monster);
                                 }
-                                // map.removeMonster(monster); // Sync with Grid - Handled in GameScene
                             }
                         }
                     }

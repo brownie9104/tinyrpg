@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Debug Monster Lookup</title>
+</head>
+
+<body>
+    <script src="../../src/data/MonsterData.js"></script>
+    <script>
+        console.log("Monsters:", window.MugRPG.Data.Monsters);
+        console.log("Lookup 'GiantRat':", window.MugRPG.Data.Monsters['GiantRat']);
+        console.log("Lookup 'Giant Rat':", window.MugRPG.Data.Monsters['Giant Rat']);
+
+        const testTarget = "Giant Rat"; // Suspected value from QuestData
+        const monster = window.MugRPG.Data.Monsters[testTarget.replace(/\s+/g, '')]; // Try removing spaces?
+        console.log("Lookup with stripped space:", monster);
+    </script>
+</body>
+
+</html>

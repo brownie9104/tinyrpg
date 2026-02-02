@@ -5,6 +5,7 @@
             this.y = y;
             this.name = name || "Hero";
             this.class = playerClass || "Adventurer";
+            this.subclass = null; // New Subclass field
             this.char = '@';
             this.color = '#ff0';
             this.stats = {
@@ -20,11 +21,13 @@
             this.currentExp = 0;
             this.maxExp = 100;
             this.facing = { x: 0, y: 1 }; // Default facing down
+            this.tempDamageBonus = 0; // For buffs like Blood Explosion
 
             // Economy & Quests
             this.gold = 100; // Start with some gold
             this.inventory = [{ id: 'potion', count: 3 }]; // Start with potions
             this.quests = []; // Active quests
+            this.lastKilledMonster = null; // Track last killed for Revive skill
 
             // Equipment
             this.equipment = {
@@ -42,6 +45,22 @@
             if (this.learnedSkills.size > 0 && !this.skills[0]) {
                 const first = Array.from(this.learnedSkills)[0];
                 this.skills[0] = first;
+            }
+        }
+
+        addItem(item) {
+            if (!item) return;
+            if (item.uid) {
+                // Unique Item (Equipment)
+                this.inventory.push(item);
+            } else {
+                // Stackable Item
+                const existing = this.inventory.find(i => i.id === item.id && !i.uid);
+                if (existing) {
+                    existing.count += (item.count || 1);
+                } else {
+                    this.inventory.push(item);
+                }
             }
         }
 
@@ -99,7 +118,7 @@
             // We will update `this.stats.maxHp` whenever STR/Level changes.
             // But here we return the Battle Stats.
 
-            let atk = (str * 2) + (dex * 2) + (wis * 3) + levelBonusAtk;
+            let atk = (str * 2) + (dex * 2) + (wis * 3) + levelBonusAtk + (this.tempDamageBonus || 0);
             let def = levelBonusDef;
             let crit = dex * 3; // %
             let cdr = wis * 2; // %
@@ -158,11 +177,36 @@
             // Check for new skills
             const prevCount = this.learnedSkills.size;
             this.learnClassSkills();
+            if (this.subclass) this.learnSubclassSkills();
             if (this.learnedSkills.size > prevCount) {
                 if (window.Game && window.Game.sceneManager && window.Game.sceneManager.currentScene) {
                     window.Game.sceneManager.currentScene.log(`New Skill Unlocked! Press K to view.`);
                 }
             }
+        }
+
+        setSubclass(subclassId) {
+            this.subclass = subclassId;
+            this.learnSubclassSkills();
+        }
+
+        learnSubclassSkills() {
+            if (!window.MugRPG.Data.ClassSkills || !this.subclass) return;
+            const skills = window.MugRPG.Data.ClassSkills[this.subclass];
+            if (!skills) return;
+
+            skills.forEach(s => {
+                if (this.level >= s.level) {
+                    this.learnedSkills.add(s.id);
+                    // Auto equip if empty slot
+                    for (let i = 0; i < 4; i++) {
+                        if (!this.skills[i]) {
+                            this.skills[i] = s.id;
+                            break;
+                        }
+                    }
+                }
+            });
         }
 
         move(dx, dy, map) {

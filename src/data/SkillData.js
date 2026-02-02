@@ -3,36 +3,128 @@
     window.MugRPG.Data = window.MugRPG.Data || {};
 
     window.MugRPG.Data.Skills = {
-        0: { name: 'Basic Slash', type: 'melee', damage: 10, cooldown: 500 },
-        1: { name: 'Bow Shot', type: 'projectile', damage: 5, cooldown: 800 },
-        2: { name: 'Fireball', type: 'projectile-explode', damage: 15, cooldown: 1500 },
-        3: { name: 'Cone Breath', type: 'area-cone', damage: 8, cooldown: 2000 },
+        0: { name: '기본 베기', type: 'melee', damage: 20, cooldown: 500 },
+        1: { name: '활 쏘기', type: 'projectile', damage: 15, cooldown: 800 },
+        2: { name: '화염구', type: 'projectile-explode', damage: 40, cooldown: 1500 },
+        3: { name: '부채꼴 브레스', type: 'area-cone', damage: 30, cooldown: 2000 },
 
-        4: { name: 'Whirlwind', type: 'area-self', damage: 8, cooldown: 3000 },
-        5: { name: 'Multi-Shot', type: 'projectile-spread', damage: 5, cooldown: 2500 },
-        6: { name: 'Meteor Strike', type: 'area-target', damage: 25, cooldown: 5000 },
-        7: { name: 'Thunder Clap', type: 'area-self-large', damage: 12, cooldown: 4000 },
+        4: { name: '회전 베기', type: 'area-self', damage: 25, cooldown: 3000 },
+        5: { name: '멀티 샷', type: 'projectile-spread', damage: 15, cooldown: 2500 },
+        6: { name: '메테오 스트라이크', type: 'area-target', damage: 80, cooldown: 5000 },
+        7: { name: '천둥 벼락', type: 'area-self-large', damage: 40, cooldown: 4000 },
+        8: { name: '피의 갈망', type: 'buff', damage: 0, cooldown: 10000, duration: 5000 },
+        9: { name: '회복', type: 'buff-hot', damage: 0, heal: 0, scale: 0.05, cooldown: 8000, duration: 5000 }, // 5% per sec
+        10: { name: '그림자 이동', type: 'teleport-attack', damage: 40, cooldown: 5000 },
+        11: { name: '칼날 춤', type: 'area-self', damage: 30, cooldown: 4000 },
+
+        // Mage - Necromancer
+        20: { name: '해골 소환', type: 'summon', summonId: 'Skeleton', damage: 0, cooldown: 15000, duration: 60000 },
+        21: { name: '부활', type: 'revive', damage: 0, cooldown: 20000, duration: 60000 },
+
+        // Mage - Archmage
+        22: { name: '천둥 강타', type: 'area-lightning', damage: 100, cooldown: 10000 },
+        23: { name: '연쇄 번개', type: 'chain-projectile', damage: 60, cooldown: 6000 },
+
+        // Warrior - Berserker
+        15: { name: '피의 폭발', type: 'self-explode-buff', damage: 100, costHp: 0.15, cooldown: 12000, duration: 8000 }, // New ID to avoid confusion or reuse 8
+
+        // Warrior - Berserker
+        30: { name: '도약 강타', type: 'leap-attack', damage: 60, range: 8, cooldown: 6000 },
+
+        // Warrior - Paladin
+        31: { name: '제네시스', type: 'area-genesis', damage: 200, cooldown: 15000 }, // High damage, large area
+
+        // Rogue - Assassin
+        40: { name: '처형', type: 'melee-execute', damage: 150, cooldown: 15000 },
+
+        // Rogue - Duelist
+        41: { name: '회피', type: 'buff-dodge', damage: 0, cooldown: 20000, duration: 5000 },
+
+        // Archer - Sniper
+        50: { name: '헤드샷', type: 'sniper-headshot', damage: 10, range: 9, targets: 3, cooldown: 2000 },
+        52: { name: '연사', type: 'rapid-spread', damage: 20, cooldown: 8000 },
+
+        // Archer - Hunter
+        51: { name: '곰 소환', type: 'summon', summonId: 'Bear', damage: 0, cooldown: 20000, duration: 60000 },
+        53: { name: '스매쉬', type: 'monster-smash', damage: 40, cooldown: 5000, isMonster: true },
+        54: { name: '난사', type: 'dash-attack', damage: 30, range: 3, distance: 5, cooldown: 5000 },
 
         // Monster Skills
-        100: { name: 'Monster Slash', type: 'melee', damage: 0, cooldown: 1000, isMonster: true }, // damage = 0 means uses base atk
-        101: { name: 'Monster Shot', type: 'projectile', damage: 0, cooldown: 2000, isMonster: true }
+        100: { name: '몬스터 베기', type: 'melee', damage: 0, cooldown: 1000, isMonster: true }, // damage = 0 means uses base atk
+        101: { name: '몬스터 사격', type: 'projectile', damage: 0, cooldown: 2000, isMonster: true }
+    };
+
+    window.MugRPG.Data.Subclasses = {
+        'Mage': [
+            { id: 'Necromancer', name: '네크로맨서', desc: '언데드 아군을 소환합니다.' },
+            { id: 'Archmage', name: '아크메이지', desc: '강력한 원소 마법을 다룹니다.' }
+        ],
+        'Warrior': [
+            { id: 'Berserker', name: '버서커', desc: '순수한 파괴력에 집중합니다.' },
+            { id: 'Paladin', name: '팔라딘', desc: '방어적인 신성 전사입니다.' }
+        ],
+        'Rogue': [
+            { id: 'Assassin', name: '어쌔신', desc: '치명적인 단일 대상 공격을 합니다.' },
+            { id: 'Duelist', name: '듀얼리스트', desc: '회피와 광역 공격의 달인입니다.' }
+        ],
+        'Archer': [
+            { id: 'Sniper', name: '스나이퍼', desc: '장거리 정밀 사격을 합니다.' },
+            { id: 'Hunter', name: '헌터', desc: '야수와 무차별 사격을 이용합니다.' }
+        ]
     };
 
     window.MugRPG.Data.ClassSkills = {
         'Mage': [
             { id: 2, level: 1 }, // Fireball
-            { id: 3, level: 3 }, // Cone Breath (Ice?)
-            { id: 6, level: 5 }  // Meteor Strike
+            { id: 3, level: 3 }, // Cone Breath
+            { id: 6, level: 5 }  // Meteor Strike (Base)
+        ],
+        'Necromancer': [
+            { id: 20, level: 8 }, // Summon Skeleton
+            { id: 21, level: 10 } // Revive
+        ],
+        'Archmage': [
+            { id: 22, level: 8 }, // Meteor (Stronger)
+            { id: 23, level: 10 } // Chain Lightning
         ],
         'Warrior': [
             { id: 0, level: 1 }, // Basic Slash
             { id: 7, level: 3 }, // Thunder Clap
             { id: 4, level: 5 }  // Whirlwind
         ],
+        'Berserker': [
+            { id: 15, level: 8 }, // Blood Explosion
+            { id: 30, level: 10 } // Leap Slam (Replaces Whirlwind Slash)
+        ],
+        'Paladin': [
+            { id: 9, level: 8 }, // Recovery
+            { id: 31, level: 10 } // Genesis
+        ],
         'Archer': [
             { id: 1, level: 1 }, // Bow Shot
             { id: 5, level: 3 },  // Multi-Shot
-            { id: 3, level: 5 } // Cone Breath (Ice?)
+            { id: 3, level: 5 } // Cone Breath
+        ],
+        'Sniper': [
+            { id: 50, level: 8 }, // Headshot
+            { id: 52, level: 10 } // Rapid Fire
+        ],
+        'Hunter': [
+            { id: 51, level: 8 }, // Summon Bear
+            { id: 54, level: 10 } // Strafing Run (Nansa)
+        ],
+        'Rogue': [
+            { id: 0, level: 1 },
+            { id: 1, level: 3 }, // Knife Throw (using bow shot for now)
+            { id: 11, level: 5 } // Blade Dance (Base)
+        ],
+        'Assassin': [
+            { id: 10, level: 8 }, // Shadow Step
+            { id: 40, level: 10 } // Execute
+        ],
+        'Duelist': [
+            { id: 11, level: 8 }, // Blade Dance
+            { id: 41, level: 10 } // Evasion
         ],
         'Adventurer': [
             { id: 0, level: 1 } // Basic Slash

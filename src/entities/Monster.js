@@ -55,6 +55,7 @@
         }
 
         takeDamage(amount) {
+            if (this.isDead) return false;
             this.hp -= amount;
             this.isAggroed = true; // Become aggressive when hit
             if (this.hp <= 0) {
@@ -66,35 +67,110 @@
         }
 
         act(map, player, scene) {
+            // Check Lifespan (for Summons)
+            if (this.lifespan && this.summonTime) {
+                if (Date.now() - this.summonTime > this.lifespan) {
+                    scene.log(`${this.name} unsummoned.`);
+                    if (scene.vfx) scene.vfx.playEffect('spawn', this.x, this.y); // Poof
+                    this.die(); // Use die to handle proper cleanup, or just remove?
+                    // die() sets isDead=true and handles respawnTimer.
+                    // For summon, respawnTimer is usually 0.
+                    // But we want it gone effectively.
+                    map.removeMonsterFromGrid(this);
+                    this.isDead = true;
+                    return;
+                }
+            }
+
             if (this.isDead) {
-                if (this.respawnTime > 0) {
+                if (this.respawnTime > 0 && !this.isAlly) { // Allies don't auto-respawn like monsters
                     const now = Date.now();
                     if (this.respawnTimer > 0 && now > this.respawnTimer) {
                         this.respawn(map);
                         this.respawnTimer = 0;
                     }
+                } else if (this.isAlly) {
+                    // Remove ally corpse after some time?
+                    map.removeMonsterFromGrid(this);
                 }
                 map.removeMonsterFromGrid(this);
                 return;
             }
 
-            const now = Date.now();
-            const dx = player.x - this.x;
-            const dy = player.y - this.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+            // Target Selection
+            let target = null;
+            if (this.isAlly) {
+                // Find nearest neutral/enemy monster
+                let nearest = null;
+                let minD = 999;
+                map.monsters.forEach(m => {
+                    if (m !== this && !m.isAlly && !m.isDead) {
+                        const d = Math.sqrt((m.x - this.x) ** 2 + (m.y - this.y) ** 2);
+                        if (d < minD) {
+                            minD = d;
+                            nearest = m;
+                        }
+                    }
+                });
+                if (minD < 10) target = nearest; // Detection range 10
 
-            // Update Facing towards player if close
-            if (dx !== 0 || dy !== 0) {
-                if (Math.abs(dx) > Math.abs(dy)) {
-                    this.facing = { x: dx > 0 ? 1 : -1, y: 0 };
+                // If no target, follow player
+                if (!target) {
+                    const dToP = Math.sqrt((player.x - this.x) ** 2 + (player.y - this.y) ** 2);
+                    if (dToP > 3.0) { // Keep distance (don't crowd)
+                        // Move to player
+                        const dx = player.x - this.x;
+                        const dy = player.y - this.y;
+                        const moveX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+                        const moveY = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+                        if (map.isPassable(this.x + moveX, this.y + moveY)) {
+                            map.moveMonster(this, this.x + moveX, this.y + moveY);
+                        }
+                    }
+                    return;
+                }
+
+            } else {
+                // Enemy Logic: Target Player OR Allied Monsters
+                let nearest = player;
+                let minD = Math.sqrt((player.x - this.x) ** 2 + (player.y - this.y) ** 2);
+
+                map.monsters.forEach(m => {
+                    if (m.isAlly && !m.isDead) { // Target Allies
+                        const d = Math.sqrt((m.x - this.x) ** 2 + (m.y - this.y) ** 2);
+                        if (d < minD) {
+                            minD = d;
+                            nearest = m;
+                        }
+                    }
+                });
+
+                if (minD < 12) { // Aggro Range for Allies/Player
+                    target = nearest;
                 } else {
-                    this.facing = { x: 0, y: dy > 0 ? 1 : -1 };
+                    // If too far, maybe still target player if he's the persistent target?
+                    // Or just wander?
+                    // Standard RPG: Enemies usually alway know where player is or wander.
+                    // Let's keep Player as default fallback if nothing is close?
+                    // Or purely proximity.
+                    // For now, let's say they target closest, but if everyone is far, target player (global aggro).
+                    target = nearest;
                 }
             }
 
-            // Aggro Check
-            if (!this.aggro && !this.isAggroed) {
-                // Passive: Random Movement or Idle
+            const dx = target.x - this.x;
+            const dy = target.y - this.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            // Update Facing
+            if (dx !== 0 || dy !== 0) {
+                this.facing = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+            }
+
+            const now = Date.now();
+
+            // Aggro Logic (for enemies)
+            if (!this.isAlly && !this.aggro && !this.isAggroed) {
                 if (Math.random() < 0.05 && now - this.lastMoveTime >= this.moveDelay) {
                     const rDx = Math.floor(Math.random() * 3) - 1;
                     const rDy = Math.floor(Math.random() * 3) - 1;
@@ -106,19 +182,13 @@
                 return;
             }
 
-            if (dist < 8) { // Aggro Range for Active Monsters
+            // Combat Logic
+            if (dist < 8) { // Aggro Range
                 const attackRange = this.ai === 'ranged' ? 5.5 : 1.5;
 
                 if (dist <= attackRange) {
-                    // Attack using Skill
-                    // Main difference for ranged: Might need Line of Sight check?
-                    // For now, projectile skill handles collision, so just firing is fine.
-                    // But if blocked, maybe move?
-                    // Let's keep it simple: Try attack.
+                    // Attack
                     const success = window.MugRPG.SkillSystem.execute(this.skill, this, map, scene);
-
-                    // If Ranged and too close, maybe flee?
-                    // (Optional enhancement)
                 } else {
                     // Move
                     if (now - this.lastMoveTime >= this.moveDelay) {

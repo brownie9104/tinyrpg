@@ -1,8 +1,17 @@
 (function () {
     class GameMap {
-        constructor(width, height) {
+        constructor(width, height, seed) {
             this.width = width;
             this.height = height;
+            // Seeded RNG
+            if (seed !== undefined && seed !== null) {
+                this.seed = seed;
+            } else {
+                this.seed = Math.floor(Math.random() * 1000000);
+            }
+            ROT.RNG.setSeed(this.seed);
+            console.log(`[GameMap] Generating Map with Seed: ${this.seed}`);
+
             // Optimization: Use 1D Array for tiles instead of Object with string keys
             this.tiles = new Array(width * height).fill(null);
             // Optimization: Spatial Grid for fast Monster Lookup
@@ -11,55 +20,324 @@
             this.monsters = [];
             this.npcs = []; // NPC list
             this.townCenter = { x: 0, y: 0 }; // Store town location
+            this.generatedBiomes = []; // Store list of {id, name, x, y, level}
             this.generate();
         }
 
         generate() {
-            // Dual Noise for Biomes
-            const elevNoise = new ROT.Noise.Simplex(); // Elevation
-            const moistNoise = new ROT.Noise.Simplex(); // Moisture
-            const scale = 0.05;
+            // Shim Math.random to ensure ROT.Noise.Simplex uses our Seeded RNG
+            const originalRandom = Math.random;
+            Math.random = () => ROT.RNG.getUniform();
 
-            for (let x = 0; x < this.width; x++) {
-                for (let y = 0; y < this.height; y++) {
-                    const e = elevNoise.get(x * scale, y * scale);
-                    const m = moistNoise.get(x * scale + 500, y * scale + 500); // Offset 
-                    let tile = null;
+            try {
+                // Dual Noise for Biomes
+                const elevNoise = new ROT.Noise.Simplex(); // Elevation
+                const moistNoise = new ROT.Noise.Simplex(); // Moisture
+                const scale = 0.05;
 
-                    // Elevation Based
-                    if (e < -0.4) {
-                        tile = { type: 'deep_water', char: '~', color: '#005', blocked: true, biome: 'water' };
-                    } else if (e < -0.2) {
-                        tile = { type: 'water', char: '~', color: '#0077be', blocked: true, biome: 'water' };
-                    } else if (e < -0.05) {
-                        // Coast / Sand
-                        tile = { type: 'sand', char: '.', color: '#db4', blocked: false, biome: 'coast' };
-                    } else if (e > 0.8) {
-                        tile = { type: 'mountain_high', char: '^', color: '#eee', blocked: true, biome: 'mountain' };
-                    } else if (e > 0.5) {
-                        tile = { type: 'mountain', char: '^', color: '#654', blocked: true, biome: 'mountain' };
-                    } else {
-                        // Land Mass - Determine by Moisture
-                        if (m < -0.4) {
-                            tile = { type: 'desert', char: '.', color: '#ed9', blocked: false, biome: 'desert' };
-                        } else if (m < -0.1) {
-                            tile = { type: 'wasteland', char: ',', color: '#986', blocked: false, biome: 'wasteland' };
-                        } else if (m < 0.2) {
-                            tile = { type: 'grass', char: '.', color: '#6a6', blocked: false, biome: 'plains' };
-                        } else if (m < 0.5) {
-                            tile = { type: 'forest', char: 'T', color: '#080', blocked: false, blocksSight: true, biome: 'forest' };
+                for (let x = 0; x < this.width; x++) {
+                    for (let y = 0; y < this.height; y++) {
+                        const e = elevNoise.get(x * scale, y * scale);
+                        const m = moistNoise.get(x * scale + 500, y * scale + 500); // Offset 
+                        let tile = null;
+
+                        // Elevation Based
+                        if (e < -0.4) {
+                            tile = { ...window.MugRPG.Data.MapTiles.deep_water };
+                        } else if (e < -0.2) {
+                            tile = { ...window.MugRPG.Data.MapTiles.water };
+                        } else if (e < -0.05) {
+                            // Coast / Sand
+                            tile = { ...window.MugRPG.Data.MapTiles.sand };
+                        } else if (e > 0.8) {
+                            tile = { ...window.MugRPG.Data.MapTiles.mountain_high };
+                        } else if (e > 0.5) {
+                            tile = { ...window.MugRPG.Data.MapTiles.mountain };
                         } else {
-                            tile = { type: 'jungle', char: '&', color: '#050', blocked: false, blocksSight: true, biome: 'jungle' };
+                            // Land Mass - Determine by Moisture
+                            if (m < -0.4) {
+                                tile = { ...window.MugRPG.Data.MapTiles.desert };
+                            } else if (m < -0.1) {
+                                tile = { ...window.MugRPG.Data.MapTiles.wasteland };
+                            } else if (m < 0.2) {
+                                tile = { ...window.MugRPG.Data.MapTiles.grass };
+                            } else if (m < 0.5) {
+                                tile = { ...window.MugRPG.Data.MapTiles.forest };
+                            } else {
+                                tile = { ...window.MugRPG.Data.MapTiles.jungle };
+                            }
+                        }
+                        this.setTile(x, y, tile);
+                    }
+                }
+
+                // Post-Processing
+                this.generateTown();
+                this.generateBiomes(); // New modular biome generation
+                this.generateDungeonEntrance();
+                this.spawnMonsters();
+            } finally {
+                // Restore Math.random
+                Math.random = originalRandom;
+            }
+        }
+
+
+        generateBiomes() {
+            this.generatedBiomes = [];
+            const biomes = Object.values(window.MugRPG.Data.Biomes || {});
+
+            // Sort by recommended level to place easier ones closer
+            biomes.sort((a, b) => (a.recommendedLevel || 0) - (b.recommendedLevel || 0));
+
+            // Flood fill from town to identify "Mainland"
+            // Optimization: Do this ONCE after town is placed.
+            const mainland = this.findMainland();
+
+            biomes.forEach(biome => {
+                const config = biome.placement;
+                if (!config) return;
+
+                let placedCount = 0;
+                let attempts = 0;
+                const targetCount = config.count || 1;
+                const level = biome.recommendedLevel || 1;
+
+                // Distance Bands based on Level
+                // Map Width ~80-100? Let's check constructor call or assume. 
+                // Constructor gets width. 
+                // Low Level (1-5): Near Town (15-40 dist)
+                // Mid Level (5-10): Mid (40-80)
+                // High Level (10+): Far (80+)
+                // Adjusted for map scale (if 200x200, these work. If smaller, scale down).
+                // Let's assume proportional to width.
+                const mapMax = Math.max(this.width, this.height);
+                let minDist = 15;
+                let maxDist = mapMax;
+
+                if (level <= 5) {
+                    maxDist = mapMax * 0.3;
+                } else if (level <= 12) {
+                    minDist = mapMax * 0.3;
+                    maxDist = mapMax * 0.6;
+                } else {
+                    minDist = mapMax * 0.6;
+                }
+
+                while (placedCount < targetCount && attempts < 1000) {
+                    attempts++;
+                    const loc = this.findBiomeLocation(config.terrain, 10, minDist, maxDist, mainland);
+
+                    if (loc) {
+                        this.applyBiome(loc.x, loc.y, biome);
+                        this.generatedBiomes.push({
+                            id: biome.id,
+                            name: biome.name,
+                            x: loc.x,
+                            y: loc.y,
+                            level: level
+                        });
+                        placedCount++;
+                    } else {
+                        // Relax constraints on failure
+                        minDist *= 0.8;
+                        maxDist *= 1.2;
+                    }
+                }
+
+                if (placedCount === 0) {
+                    console.warn(`Failed to place biome: ${biome.name}`);
+                }
+            });
+        }
+
+        findMainland() {
+            // BFS from Town Center to find all reachable tiles
+            const visited = new Set();
+            const queue = [{ x: this.townCenter.x, y: this.townCenter.y }];
+            const mainlandParams = new Set(); // store "x,y" strings
+
+            visited.add(`${this.townCenter.x},${this.townCenter.y}`);
+            mainlandParams.add(`${this.townCenter.x},${this.townCenter.y}`);
+
+            let head = 0;
+            while (head < queue.length) {
+                const curr = queue[head++];
+                const neighbors = [
+                    { x: curr.x + 1, y: curr.y }, { x: curr.x - 1, y: curr.y },
+                    { x: curr.x, y: curr.y + 1 }, { x: curr.x, y: curr.y - 1 }
+                ];
+
+                for (let n of neighbors) {
+                    const key = `${n.x},${n.y}`;
+                    if (!visited.has(key)) {
+                        visited.add(key);
+                        if (this.isValid(n.x, n.y)) {
+                            const tile = this.tiles[n.y * this.width + n.x];
+                            if (tile && !tile.blocked) {
+                                mainlandParams.add(key);
+                                queue.push(n);
+                            }
                         }
                     }
-                    this.setTile(x, y, tile);
+                }
+            }
+            return mainlandParams;
+        }
+
+        findBiomeLocation(terrainType, padding, minDist, maxDist, mainland) {
+            const cx = this.townCenter.x;
+            const cy = this.townCenter.y;
+
+            // Random sampling
+            for (let k = 0; k < 100; k++) {
+                const x = Math.floor(Math.random() * (this.width - padding * 2)) + padding;
+                const y = Math.floor(Math.random() * (this.height - padding * 2)) + padding;
+
+                // Dist Check
+                const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
+                if (dist < minDist || dist > maxDist) continue;
+
+                // Separation Check from other generated biomes
+                let tooClose = false;
+                for (let b of this.generatedBiomes) {
+                    const bDist = Math.sqrt((x - b.x) ** 2 + (y - b.y) ** 2);
+                    if (bDist < 15) { // 15 Tiles Separation
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+
+                // Terrain & Mainland Check
+                const tile = this.getTile(x, y);
+                // "water" terrain might not be on mainland (blocked), but for "SlimeSwamp" we want it accessible.
+                // Wait, if terrain is "water", it is blocked.
+                // If the biome placement requires "water", we might need to place it ON the coast or convert water.
+                // SlimeSwamp says "terrain: water".
+                // If we want it reachable, maybe checking neighbor is mainland?
+                // For now, simpler:
+
+                let validTerrain = false;
+                if (terrainType === 'water') {
+                    // For water biomes, we want a water tile that is ADJACENT to mainland
+                    if (tile && (tile.type === 'water' || tile.type === 'deep_water')) {
+                        // Check neighbors for mainland
+                        const neighbors = [{ x: x + 1, y: y }, { x: x - 1, y: y }, { x: x, y: y + 1 }, { x: x, y: y - 1 }];
+                        if (neighbors.some(n => mainland.has(`${n.x},${n.y}`))) {
+                            validTerrain = true;
+                        }
+                    }
+                } else {
+                    // Land biomes must be ON mainland
+                    if (tile && tile.biome === terrainType && mainland.has(`${x},${y}`)) {
+                        validTerrain = true;
+                    }
+                }
+
+                if (validTerrain) {
+                    return { x, y };
+                }
+            }
+            return null; // Failed to find spot
+        }
+
+        applyBiome(cx, cy, biomeData) {
+            console.log(`Generating ${biomeData.name} at ${cx}, ${cy}`);
+
+            if (biomeData.type === 'dungeon_entrance') {
+                // Place Entrance Tile
+                if (biomeData.entranceTile) {
+                    // Add biomeId to tile for interaction lookup
+                    const tile = { ...biomeData.entranceTile, biomeId: biomeData.id };
+                    this.setTile(cx, cy, tile);
+                }
+                return;
+            }
+
+            // Field Area Generation (Goblin Camp, Wolf Rock)
+            const radius = biomeData.placement.radius || 5;
+            const tiles = biomeData.tiles || {};
+
+            for (let x = cx - radius; x <= cx + radius; x++) {
+                for (let y = cy - radius; y <= cy + radius; y++) {
+                    if (!this.isValid(x, y)) continue;
+
+                    const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
+                    if (dist <= radius) {
+                        // Apply Floor
+                        if (tiles.floor) {
+                            // Randomize slightly for organic look?
+                            this.setTile(x, y, { ...tiles.floor });
+                        }
+
+                        // Apply Walls/Obstacles (random scattering or ring?)
+                        // Simple logic: if edge, maybe wall? Or random chance inside?
+
+                        // Goblin Camp: Huts in center?
+                        // Wolf Rock: Rocks scattered?
+
+                        // Use basic noise or random for features
+                        if (tiles.wall && Math.random() < 0.2) {
+                            this.setTile(x, y, { ...tiles.wall });
+                        }
+                    }
                 }
             }
 
-            // Post-Processing
-            this.generateTown();
-            this.generateDungeonEntrance();
-            this.spawnMonsters();
+            // Structures (Simple Box for now if defined, e.g. defined in code? 
+            // Better: Data driven features is hard with just JSON. 
+            // Let's use simple logic: Place "Features" (Bonfire, Chest)
+
+            if (biomeData.features) {
+                biomeData.features.forEach(feature => {
+                    // Check if Chest or Bonfire is in Tiles Data
+                    if (feature === 'chest') {
+                        // Place chest near center
+                        const base = window.MugRPG.Data.MapTiles.chest;
+                        this.setTile(cx, cy, {
+                            ...base,
+                            biome: biomeData.id,
+                            loot: biomeData.dungeonConfig ? biomeData.dungeonConfig.loot : ['potion', 'gold']
+                        });
+                    } else if (feature === 'bonfire') {
+                        const base = window.MugRPG.Data.MapTiles.bonfire;
+                        this.setTile(cx + 1, cy, { ...base, biome: biomeData.id });
+                    }
+                });
+            }
+
+            // Spawn Monsters
+            if (biomeData.monsters) {
+                const count = 5 + Math.floor(Math.random() * 5); // 5-10 monsters
+                const multiplier = (biomeData.monsterProps && biomeData.monsterProps.respawnMultiplier) ? biomeData.monsterProps.respawnMultiplier : 1;
+
+                for (let i = 0; i < count; i++) {
+                    const mx = cx + Math.floor(Math.random() * (radius * 2)) - radius;
+                    const my = cy + Math.floor(Math.random() * (radius * 2)) - radius;
+                    if (this.isPassable(mx, my)) {
+                        const mData = this.pickMonster(biomeData.monsters);
+                        if (mData) {
+                            const monsterDef = window.MugRPG.Data.Monsters[mData.id];
+                            if (monsterDef) {
+                                const m = new window.MugRPG.Monster(mx, my, mData.id);
+                                m.respawnTime = (monsterDef.respawnTime || 5000) * multiplier;
+                                this.addMonster(m);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        pickMonster(list) {
+            const r = Math.random();
+            let sum = 0;
+            for (let m of list) {
+                sum += m.chance || 1;
+                if (r <= sum) return m;
+            }
+            return list[0];
         }
 
         generateTown() {
@@ -89,21 +367,21 @@
 
                     if (dist < townRadius) {
                         // Town Floor
-                        this.setTile(x, y, { type: 'town_floor', char: '.', color: '#aaa', blocked: false, biome: 'town' });
+                        this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.town_floor });
 
                         // Walls (Boundary)
                         if (dist > townRadius - 2) {
                             // Gates
                             if ((Math.abs(x - cx) < 2 || Math.abs(y - cy) < 2)) {
-                                this.setTile(x, y, { type: 'gate', char: '+', color: '#853', blocked: false, biome: 'town' });
+                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.gate });
                             } else {
-                                this.setTile(x, y, { type: 'wall', char: 'X', color: '#666', blocked: true, blocksSight: true, biome: 'town' });
+                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.wall });
                             }
                         }
 
                         // House Structures
                         if (x > cx - 5 && x < cx - 2 && y > cy - 5 && y < cy - 2) {
-                            this.setTile(x, y, { type: 'house_wall', char: '#', color: '#a86', blocked: true, blocksSight: true, biome: 'town' });
+                            this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.house_wall });
                         }
                     }
                 }
@@ -125,7 +403,7 @@
                     const tx = startX + dir.dx * i;
                     const ty = startY + dir.dy * i;
                     if (this.isValid(tx, ty)) {
-                        this.setTile(tx, ty, { type: 'road', char: '.', color: '#C2B280', blocked: false, biome: 'road' });
+                        this.setTile(tx, ty, { ...window.MugRPG.Data.MapTiles.road });
                     }
                 }
             });
@@ -161,50 +439,166 @@
                     const nx = x + dx;
                     const ny = y + dy;
                     if (this.isValid(nx, ny)) {
-                        this.setTile(nx, ny, { type: 'dungeon_ground', char: '.', color: '#322', blocked: false, biome: 'dungeon_entrance' });
+                        this.setTile(nx, ny, { ...window.MugRPG.Data.MapTiles.dungeon_ground });
                     }
                 }
             }
 
-            this.setTile(x, y, { type: 'entrance', char: '>', color: '#f0f', blocked: false, biome: 'dungeon_entrance', isEntrance: true });
+            this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.entrance });
         }
 
-        generateDungeon() {
+        generateDungeon(biomeId) {
             // Reset Arrays
             this.tiles.fill(null);
             this.monsterGrid.fill(null);
             this.monsters = [];
             this.npcs = [];
 
-            const digger = new ROT.Map.Digger(this.width, this.height);
-            digger.create((x, y, value) => {
-                if (value) {
-                    this.setTile(x, y, { type: 'wall', char: '#', color: '#444', blocked: true, blocksSight: true, biome: 'dungeon' });
-                } else {
-                    this.setTile(x, y, { type: 'floor', char: '.', color: '#222', blocked: false, biome: 'dungeon' });
+            let width = this.width;
+            let height = this.height;
+            let config = null;
+
+            // Load Config if biomeId provided
+            if (biomeId) {
+                let biome = window.MugRPG.Data.Biomes[biomeId];
+
+                // Fallback: Case-insensitive lookup (for legacy save support)
+                if (!biome) {
+                    const keys = Object.keys(window.MugRPG.Data.Biomes);
+                    const match = keys.find(k => k.toLowerCase() === biomeId.toLowerCase() || (window.MugRPG.Data.Biomes[k].id && window.MugRPG.Data.Biomes[k].id.toLowerCase() === biomeId.toLowerCase()));
+                    if (match) biome = window.MugRPG.Data.Biomes[match];
                 }
-            });
 
-            const rooms = digger.getRooms();
-            const startRoom = rooms[0];
-            const center = startRoom.getCenter();
-            const startX = center[0];
-            const startY = center[1];
+                if (biome && biome.dungeonConfig) {
+                    config = biome.dungeonConfig;
+                    console.log(`[GameMap] Loaded Dungeon Config for ${biomeId}:`, config);
+                    console.log(`[GameMap] Monsters for this dungeon:`, config.monsters);
+                } else {
+                    console.warn(`[GameMap] Biome config NOT found/valid for ID: ${biomeId}. BiomeObj:`, biome);
+                }
+            } else {
+                console.log("[GameMap] No biomeId provided to generateDungeon.");
+            }
 
-            this.setTile(startX, startY, { type: 'stairs_up', char: '<', color: '#fff', blocked: false, biome: 'dungeon', isExit: true });
+            // Digger type
+            let digger;
+            if (config && config.levelType === 'cave') {
+                // Cellular or specialized digger? ROT.js has Cellular.
+                // Let's use Cellular for Caves
+                digger = new ROT.Map.Cellular(width, height);
+                digger.randomize(0.5);
+                digger.create();
+                digger.create(); // Smooth
+                digger.create();
+                digger.connect(null, 1); // Ensure connectivity
+            } else {
+                digger = new ROT.Map.Digger(width, height);
+            }
 
-            for (let i = 1; i < rooms.length; i++) {
-                const room = rooms[i];
-                const numMonsters = Math.floor(Math.random() * 3) + 1;
-                for (let j = 0; j < numMonsters; j++) {
-                    const rCenter = room.getCenter();
-                    const x = rCenter[0] + Math.floor(Math.random() * 3) - 1;
-                    const y = rCenter[1] + Math.floor(Math.random() * 3) - 1;
+            const floorTile = config && config.tiles ? config.tiles.floor : { ...window.MugRPG.Data.MapTiles.dungeon_floor };
+            const wallTile = config && config.tiles ? config.tiles.wall : { ...window.MugRPG.Data.MapTiles.dungeon_wall };
 
-                    if (this.isPassable(x, y)) {
-                        const m = new window.MugRPG.Monster(x, y, window.MugRPG.Data.Monsters['Goblin']);
-                        m.respawnTime = 15000; // Dungeon: 15 seconds
-                        this.addMonster(m);
+            // Map generation callback
+            const Callback = (x, y, value) => {
+                if (config && config.levelType === 'cave') {
+                    // Cellular: 1 is wall, 0 is floor
+                    if (value === 1) this.setTile(x, y, wallTile);
+                    else this.setTile(x, y, floorTile);
+                } else {
+                    // Digger: 1 is wall, 0 is floor? Wait.
+                    // ROT.Digger: 0 is empty? No. 
+                    // Digger create callback(x, y, value): value=1 for wall, 0 for empty space?
+                    // Actually Digger: 1 is Blocked/Wall?? 
+                    // Wait, Digger usually carves rooms. 
+                    // Let's check docs or standard usage. 
+                    // Standard Digger usage: value is 1 for WALL-able space?
+                    // Usually: value=1 => Wall, value=0 => Floor/Room/Corridor
+                    // But let's verify my previous code.
+                    // Previous: if (value) setTile(wall) else setTile(floor). 
+                    // So yes, 1 = Wall.
+
+                    if (value) this.setTile(x, y, wallTile);
+                    else this.setTile(x, y, floorTile); // Floor
+                }
+            };
+
+            if (config && config.levelType === 'cave') {
+                // Cellular needs manual iteration for setting tiles after generations?
+                // Or connect() calls callback?
+                // connect does NOT call callback.
+                // We need to iterate map data from cellular.
+                // ROT Cellular usage involves reading its internal array?
+                // Or calling create(callback)?
+                // Default Cellular create(callback) logic: runs the simulation once step?
+                // Actually usage for Cellular:
+                // digger.create(callback); 
+                // BUT we ran create() multiple times for smoothing manually above.
+                // We should pass callback to the FINAL create call or iterate manually.
+
+                // Let's redo:
+                digger = new ROT.Map.Cellular(width, height);
+                digger.randomize(0.5);
+                for (let i = 0; i < 4; i++) digger.create(); // Smooth 4 times
+                digger.connect(this.Callback, 1); // Connect might not work well on cellular without callback.
+
+                // Simplification for Cave: Just use Digger if unsure about Cellular usage in this context without docs.
+                // Or use specific "cave" behavior if Digger supports it? No.
+                // Let's stick to Digger for reliability unless I'm sure.
+                // OR use a Digger but with "dug" percentage high?
+
+                // Actually, let's just use Digger for "RabbitHole" too but maybe small rooms?
+                // Reverting to Digger to ensure it works, but changing tiles.
+                // User said "Like a Dungeon map", so rooms are acceptable, just Rabbit Hole themed.
+                digger = new ROT.Map.Digger(width, height, { roomWidth: [3, 6], roomHeight: [3, 6], dugPercentage: 0.4 });
+                digger.create(Callback);
+            } else {
+                digger = new ROT.Map.Digger(width, height);
+                digger.create(Callback);
+            }
+
+            // Find Start Point
+            let startX = 10, startY = 10;
+            // Digger has rooms
+            if (digger.getRooms) {
+                const rooms = digger.getRooms();
+                if (rooms.length > 0) {
+                    const centers = rooms[0].getCenter();
+                    startX = centers[0];
+                    startY = centers[1];
+                }
+            } else {
+                // Random safe spot
+                const pt = this.getRandomFloorPosition();
+                startX = pt.x;
+                startY = pt.y;
+            }
+
+            this.setTile(startX, startY, { ...window.MugRPG.Data.MapTiles.stairs_up });
+
+            // Spawn Monsters based on config
+            const monstersList = config && config.monsters ? config.monsters : [{ id: 'Goblin' }];
+            const multiplier = (config && config.monsterProps && config.monsterProps.respawnMultiplier) ? config.monsterProps.respawnMultiplier : 1;
+
+            // If rooms exist, populate rooms
+            let rooms = digger.getRooms ? digger.getRooms() : [];
+
+            if (rooms.length > 0) {
+                for (let i = 1; i < rooms.length; i++) {
+                    const room = rooms[i];
+                    const numMonsters = Math.floor(Math.random() * 3) + 1;
+                    for (let j = 0; j < numMonsters; j++) {
+                        const rCenter = room.getCenter();
+                        const x = rCenter[0] + Math.floor(Math.random() * 3) - 1;
+                        const y = rCenter[1] + Math.floor(Math.random() * 3) - 1;
+
+                        if (this.isPassable(x, y)) {
+                            const mData = this.pickMonster(monstersList);
+                            if (mData && window.MugRPG.Data.Monsters[mData.id]) {
+                                const m = new window.MugRPG.Monster(x, y, mData.id);
+                                m.respawnTime = (window.MugRPG.Data.Monsters[mData.id].respawnTime || 5000) * multiplier;
+                                this.addMonster(m);
+                            }
+                        }
                     }
                 }
             }
@@ -242,7 +636,7 @@
 
                     const typeName = types[Math.floor(Math.random() * types.length)];
                     if (window.MugRPG.Data && window.MugRPG.Data.Monsters && window.MugRPG.Data.Monsters[typeName]) {
-                        const m = new window.MugRPG.Monster(x, y, window.MugRPG.Data.Monsters[typeName]);
+                        const m = new window.MugRPG.Monster(x, y, typeName);
                         m.respawnTime = 5000; // Field: 5 seconds
                         this.addMonster(m);
                     }
@@ -315,6 +709,10 @@
         getMonsterAt(x, y) {
             if (!this.isValid(x, y)) return null;
             return this.monsterGrid[y * this.width + x];
+        }
+
+        getNPCAt(x, y) {
+            return this.npcs.find(n => n.x === x && n.y === y);
         }
 
         isPassable(x, y) {

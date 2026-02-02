@@ -2,6 +2,7 @@
     class MainMenuScene {
         constructor(sceneManager) {
             this.sceneManager = sceneManager;
+            this.menuSelection = 0; // 0: New Game, 1: Continue
         }
 
         enter() {
@@ -15,14 +16,34 @@
         }
 
         handleInput(event) {
-            if (event.key === "Enter") {
-                // Default: New Game
-                this.sceneManager.changeScene(new window.MugRPG.RaceSelectionScene(this.sceneManager));
+            if (event.key === "ArrowUp") {
+                this.menuSelection--;
+                if (this.menuSelection < 0) this.menuSelection = this.hasSave ? 1 : 0;
+                this.updateMenuVisuals();
+            } else if (event.key === "ArrowDown") {
+                this.menuSelection++;
+                const max = this.hasSave ? 2 : 1;
+                if (this.menuSelection >= max) this.menuSelection = 0;
+                this.updateMenuVisuals();
+            } else if (event.key === "Enter" || event.key === " ") {
+                if (this.menuSelection === 0) {
+                    this.startGame();
+                } else if (this.menuSelection === 1 && this.hasSave) {
+                    this.loadGame();
+                }
             } else if (event.key === "l" || event.key === "L") {
                 if (this.hasSave) {
                     this.loadGame();
                 }
             }
+        }
+
+        updateMenuVisuals() {
+            const options = document.querySelectorAll(".menu-option");
+            options.forEach((opt, idx) => {
+                if (idx === this.menuSelection) opt.classList.add("active");
+                else opt.classList.remove("active");
+            });
         }
 
         loadGame() {
@@ -58,11 +79,13 @@
                 <div class="scene-container main-menu">
                     <h1 class="game-title">TinyRPG</h1>
                     <div class="menu-options">
-                        <div class="menu-option active" onclick="window.Game.sceneManager.currentScene.startGame()">New Game (Enter)</div>
-                        <div class="menu-option ${loadClass}" style="${loadStyle}" onclick="window.Game.sceneManager.currentScene.loadGame()">Continue (L)</div>
+                        <div class="menu-option active" onclick="window.Game.sceneManager.currentScene.menuSelection=0; window.Game.sceneManager.currentScene.startGame()">새 게임 (Enter)</div>
+                        <div class="menu-option ${loadClass}" style="${loadStyle}" onclick="if(!this.classList.contains('disabled')){ window.Game.sceneManager.currentScene.menuSelection=1; window.Game.sceneManager.currentScene.loadGame(); }">이어하기 (L)</div>
                     </div>
                 </div>
             `;
+            this.menuSelection = 0;
+            this.updateMenuVisuals();
         }
 
         startGame() {

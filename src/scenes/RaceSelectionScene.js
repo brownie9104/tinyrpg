@@ -3,9 +3,9 @@
         constructor(sceneManager) {
             this.sceneManager = sceneManager;
             this.races = [
-                { id: 'warrior', name: 'Warrior', description: 'Melee (Slash, Whirlwind)' },
-                { id: 'archer', name: 'Archer', description: 'Ranged (Bow, Multi-Shot)' },
-                { id: 'mage', name: 'Mage', description: 'Magic (Fireball, Meteor)' }
+                { id: 'Warrior', name: '전사', description: '근접 (베기, 회전 베기)' },
+                { id: 'Archer', name: '궁수', description: '원거리 (활, 멀티 샷)' },
+                { id: 'Mage', name: '마법사', description: '마법 (화염구, 메테오)' }
             ];
             this.selectedindex = 0;
         }

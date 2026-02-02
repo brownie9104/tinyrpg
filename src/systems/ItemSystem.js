@@ -56,7 +56,7 @@
             }
         }
 
-        static use(item, player) {
+        static use(item, player, context = {}) {
             if (item.type === 'consumable') {
                 if (item.effect === 'heal') {
                     player.stats.hp = Math.min(player.stats.hp + item.power, player.stats.maxHp);
@@ -64,6 +64,26 @@
                 } else if (item.effect === 'restore_mp') {
                     player.stats.mp = Math.min(player.stats.mp + item.power, player.stats.maxMp);
                     return true;
+                } else if (item.effect === 'teleport_town') {
+                    if (context && context.map) {
+                        // Check if in Dungeon
+                        if (context.scene && context.scene.savedMap) {
+                            context.scene.exitDungeon();
+                        }
+
+                        const town = context.scene ? context.scene.map.townCenter : context.map.townCenter;
+                        if (town) {
+                            player.x = town.x;
+                            player.y = town.y;
+                            if (window.Game && window.Game.sceneManager && window.Game.sceneManager.currentScene) {
+                                window.Game.sceneManager.currentScene.log("마을로 이동했습니다.");
+                                if (window.Game.sceneManager.currentScene.vfx) {
+                                    window.Game.sceneManager.currentScene.vfx.playEffect('levelup', player.x, player.y);
+                                }
+                            }
+                            return true;
+                        }
+                    }
                 }
             } else if (item.type === 'weapon' || item.type === 'equipment') {
                 return ItemSystem.equip(item, player);

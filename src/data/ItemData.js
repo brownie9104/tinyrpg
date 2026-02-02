@@ -17,6 +17,7 @@
         RabbitMeat: { id: 'meat_rabbit', name: "토끼 고기", type: 'consumable', value: 30, effect: 'heal', power: 15, desc: "신선한 고기입니다." },
         SlimeGel: { id: 'slime_gel', name: "슬라임 젤", type: 'consumable', value: 40, effect: 'heal', power: 10, desc: "끈적거리는 체력 보충제." },
         SlimeMucus: { id: 'slime_mucus', name: "오염된 점액", type: 'misc', value: 20, desc: "슬라임에게서 얻은 끈적한 액체." },
-        SlimeShoes: { id: 'shoes_slime', name: "슬라임의 신발", type: 'equipment', slot: 'shoes', value: 150, def: 2, desc: "말랑말랑해서 발이 편합니다." }
+        SlimeShoes: { id: 'shoes_slime', name: "슬라임의 신발", type: 'equipment', slot: 'shoes', value: 150, def: 2, desc: "말랑말랑해서 발이 편합니다." },
+        RecallScroll: { id: 'scroll_recall', name: "귀환서", type: 'consumable', value: 30, effect: 'teleport_town', power: 0, desc: "마을로 즉시 이동합니다." }
     };
 })();

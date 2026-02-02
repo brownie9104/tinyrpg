@@ -5,7 +5,7 @@
             this.y = y;
             this.name = name;
             this.type = type; // Restored missing line
-            this.dialogs = dialogs || ["Hello adventurer!"];
+            this.dialogs = dialogs || ["안녕하세요 모험가님!"];
             this.config = config; // { questType: 'kill'|'collect', color: '#hex' }
 
             // Failsafe: Ensure critical NPCs have config
@@ -45,6 +45,10 @@
                     // For Quest NPCs, let's stick to distinct colors or config.
                     if (!this.config.color) this.color = randomColor;
                     break;
+                case 'instructor':
+                    this.char = 'B';
+                    this.color = '#ee5';
+                    break;
                 default:
                     this.char = '@';
                     this.color = this.config.color || '#ccc';
@@ -52,12 +56,17 @@
         }
 
         interact(player, scene) {
+            // Prevent interaction if auto-moving
+            if (scene.currentPath && scene.currentPath.length > 0) return;
+
             console.log(`Interacting with ${this.name} (${this.type})`);
 
             if (this.type === 'merchant') {
                 this.handleMerchant(player, scene);
             } else if (this.type === 'quest') {
                 this.handleQuest(player, scene);
+            } else if (this.type === 'instructor') {
+                this.handleInstructor(player, scene);
             } else {
                 this.handleVillager(player, scene);
             }
@@ -70,105 +79,22 @@
         }
 
         handleMerchant(player, scene) {
-            // Top Level Menu
-            scene.showDialogue(`${this.name}: "어서오세요! 무엇을 하시겠습니까?"`, [
-                {
-                    label: "구매하기",
-                    action: () => this.showBuyMenu(player, scene)
-                },
-                {
-                    label: "판매하기",
-                    action: () => this.showSellMenu(player, scene)
-                },
-                { label: "떠나기", action: () => scene.closeDialogue() }
-            ]);
-        }
-
-        showBuyMenu(player, scene) {
-            const items = [
-                window.MugRPG.Data.Items.Potion,
-                window.MugRPG.Data.Items.WoodenSword,
-                window.MugRPG.Data.Items.Sword,
-                window.MugRPG.Data.Items.Shield,
-                window.MugRPG.Data.Items.LeatherArmor,
-                window.MugRPG.Data.Items.ManaRing
-            ];
-
-            const options = items.filter(i => i).map(item => {
-                return {
-                    label: `구매: ${item.name} (${item.value}G)`,
-                    action: () => {
-                        if (player.gold >= item.value) {
-                            player.gold -= item.value;
-                            const newItem = window.MugRPG.ItemSystem.createItem(item.id);
-
-                            if (newItem.uid) {
-                                player.inventory.push(newItem);
-                                scene.log(`${item.name} 구매 완료! (옵션 생성됨)`);
-                            } else {
-                                const slot = player.inventory.find(s => s.id === item.id && !s.uid);
-                                if (slot) slot.count++;
-                                else player.inventory.push({ id: item.id, count: 1 });
-                                scene.log(`${item.name} 구매 완료!`);
-                            }
-
-                            window.MugRPG.QuestSystem.checkProgress(player, item.id, 'collect');
-                            scene.updateSidebarUI();
-                            // Stay in buy menu
-                        } else {
-                            scene.log("골드가 부족합니다.");
-                        }
-                    }
-                };
-            });
-            options.push({ label: "뒤로가기", action: () => this.handleMerchant(player, scene) });
-            scene.showDialogue(`${this.name}: "물건을 보고 가세요."`, options);
-        }
-
-        showSellMenu(player, scene) {
-            if (!player.inventory || player.inventory.length === 0) {
-                scene.showDialogue(`${this.name}: "판매할 물건이 없으시군요."`, [
-                    { label: "뒤로가기", action: () => this.handleMerchant(player, scene) }
-                ]);
-                return;
+            // Define Shop Items if not already defined (or refreshed)
+            if (!this.shopItems) {
+                const items = [
+                    window.MugRPG.Data.Items.Potion,
+                    window.MugRPG.Data.Items.RecallScroll,
+                    window.MugRPG.Data.Items.WoodenSword,
+                    window.MugRPG.Data.Items.Sword,
+                    window.MugRPG.Data.Items.Shield,
+                    window.MugRPG.Data.Items.LeatherArmor,
+                    window.MugRPG.Data.Items.ManaRing
+                ];
+                this.shopItems = items.filter(i => i);
             }
 
-            const options = player.inventory.map(slot => {
-                let item = slot;
-                // Hydrate if stack
-                if (!item.uid) {
-                    const base = window.MugRPG.ItemSystem.get(item.id);
-                    if (base) item = { ...base, ...slot }; // Keep count
-                }
-
-                // Sell Price = Value / 3
-                const sellPrice = Math.floor((item.value || 10) / 3);
-                const countStr = item.count ? ` x${item.count}` : ``;
-
-                return {
-                    label: `판매: ${item.name}${countStr} (${sellPrice}G)`,
-                    action: () => {
-                        // Sell Logic
-                        player.gold += sellPrice;
-                        scene.log(`${item.name} 판매됨. (+${sellPrice}G)`);
-
-                        // Remove item
-                        if (slot.uid) {
-                            player.inventory = player.inventory.filter(i => i !== slot);
-                        } else {
-                            slot.count--;
-                            if (slot.count <= 0) player.inventory = player.inventory.filter(i => i !== slot);
-                        }
-
-                        scene.updateSidebarUI();
-                        // Refresh Sell Menu
-                        this.showSellMenu(player, scene);
-                    }
-                };
-            });
-
-            options.push({ label: "뒤로가기", action: () => this.handleMerchant(player, scene) });
-            scene.showDialogue(`${this.name}: "무엇을 파시겠습니까? (가격의 1/3)"`, options);
+            // Open New UI
+            scene.toggleMerchantUI(this);
         }
 
         handleQuest(player, scene) {
@@ -209,7 +135,14 @@
             }
             // Priority 2: Check Active Quest Status
             else if (activeQuest) {
-                const targetName = activeQuest.type === 'collect' ? window.MugRPG.ItemSystem.get(activeQuest.target).name : activeQuest.target;
+                let targetName = activeQuest.type === 'collect' ? window.MugRPG.ItemSystem.get(activeQuest.target).name : activeQuest.target;
+
+                // Fix: Resolve Monster Name if it's a kill quest and target is an ID
+                if (activeQuest.type !== 'collect') {
+                    const monster = window.MugRPG.Data.Monsters[activeQuest.target];
+                    if (monster) targetName = monster.name;
+                }
+
                 scene.showDialogue(`${this.name}: "아직 진행 중인가? ${targetName} 부탁하네."\n(진행도: ${activeQuest.progress}/${activeQuest.count})`, [
                     { label: "알겠습니다", action: () => scene.closeDialogue() },
                     {
@@ -277,7 +210,13 @@
                 let fallbackQuest = { id: 'custom', name: "사냥 의뢰", target: "Rabbit", count: 3, reward: { gold: 50, exp: 20 }, progress: 0 };
                 const q = baseQuest ? JSON.parse(JSON.stringify(baseQuest)) : fallbackQuest;
 
-                const targetName = q.type === 'collect' ? window.MugRPG.ItemSystem.get(q.target).name : q.target;
+                let targetName = q.type === 'collect' ? window.MugRPG.ItemSystem.get(q.target).name : q.target;
+
+                // Fix: Resolve Monster Name if it's a kill quest and target is an ID
+                if (q.type !== 'collect') {
+                    const monster = window.MugRPG.Data.Monsters[q.target];
+                    if (monster) targetName = monster.name;
+                }
                 const unit = q.type === 'collect' ? '개' : '마리';
                 const action = q.type === 'collect' ? '구해' : '처치해';
 
@@ -300,6 +239,30 @@
                         }
                     },
                     { label: "거절", action: () => scene.closeDialogue() }
+                ]);
+            }
+        }
+
+        handleInstructor(player, scene) {
+            // Check Eligibility: Level 5+, No Subclass
+            if (player.level >= 5 && !player.subclass) {
+                scene.showDialogue(`${this.name}: "자네는 강해졌군. 이제 운명을 선택할 시간일세."`, [
+                    {
+                        label: "준비되었습니다.",
+                        action: () => {
+                            scene.closeDialogue();
+                            scene.toggleJobSelection();
+                        }
+                    },
+                    { label: "아직입니다.", action: () => scene.closeDialogue() }
+                ]);
+            } else if (player.subclass) {
+                scene.showDialogue(`${this.name}: "자부심을 가지고 자네의 길을 걷게나... ${player.subclass}여."`, [
+                    { label: "명심하겠습니다.", action: () => scene.closeDialogue() }
+                ]);
+            } else {
+                scene.showDialogue(`${this.name}: "더 강해져서 돌아오게나 (레벨 5)."`, [
+                    { label: "알겠습니다.", action: () => scene.closeDialogue() }
                 ]);
             }
         }
