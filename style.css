@@ -1,0 +1,485 @@
+:root {
+    --bg-color: #0d0d12;
+    --text-color: #e0e0e0;
+    --accent-color: #ffd700;
+    --secondary-color: #1f1f2e;
+    --border-color: #333344;
+    --font-main: 'Outfit', sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: var(--font-main);
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+}
+
+#app {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+#game-container {
+    border: 1px solid var(--border-color);
+    box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+    background-color: #000;
+}
+
+canvas {
+    display: block;
+}
+
+/* UI Overlay */
+#ui-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    /* Allow clicks to pass through to canvas if needed, but for menus we need events */
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 10;
+}
+
+.scene-container {
+    pointer-events: auto;
+    background: rgba(13, 13, 18, 0.95);
+    padding: 40px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.8);
+    text-align: center;
+    min-width: 400px;
+}
+
+.game-title {
+    font-size: 4rem;
+    color: var(--accent-color);
+    margin-bottom: 40px;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.3);
+}
+
+.scene-title {
+    font-size: 2rem;
+    margin-bottom: 2rem;
+    color: var(--text-color);
+}
+
+.menu-options {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.menu-option {
+    padding: 10px 20px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: #888;
+}
+
+.menu-option.active {
+    color: var(--accent-color);
+    border-color: var(--accent-color);
+    background: rgba(255, 215, 0, 0.05);
+    transform: scale(1.05);
+}
+
+.input-container input {
+    width: 100%;
+    padding: 10px;
+    font-size: 1.2rem;
+    background: #000;
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    text-align: center;
+    font-family: var(--font-main);
+}
+
+.input-container input:focus {
+    outline: none;
+    border-color: var(--accent-color);
+}
+
+.instruction {
+    margin-top: 20px;
+    font-size: 0.9rem;
+    color: #666;
+}
+
+/* Game Scene UI */
+#game-ui {
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    /* Game Area (Canvas is below) | Sidebar */
+    grid-template-rows: 1fr 150px;
+    /* Game Area | Log */
+    /* Note: The canvas is in #game-container, which is distinct. 
+       This UI layer overlays it. We need to align them. */
+}
+
+/* Actually, let's position panels absolutely for the HUD/Dashboard feeling */
+#sidebar {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 250px;
+    height: 100%;
+    background: rgba(10, 10, 15, 0.9);
+    border-left: 1px solid var(--border-color);
+    padding: 20px;
+    pointer-events: auto;
+}
+
+#log-panel {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: calc(100% - 250px);
+    height: 150px;
+    background: rgba(10, 10, 15, 0.8);
+    border-top: 1px solid var(--border-color);
+    padding: 15px;
+    pointer-events: auto;
+    overflow-y: auto;
+    font-family: monospace;
+    font-size: 0.9rem;
+}
+
+.stat {
+    margin-bottom: 10px;
+    font-size: 1.1rem;
+}
+
+.bar-text {
+    font-family: 'Courier New', Courier, monospace;
+    font-weight: bold;
+}
+
+#inv-list {
+    list-style: none;
+    margin-top: 10px;
+}
+
+/* Skill Bar */
+#skill-bar {
+    margin-top: 20px;
+    width: 100%;
+    /* Inside sidebar, so full width */
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: auto;
+}
+
+.skill-header {
+    display: block;
+    font-size: 1.1rem;
+    color: var(--accent-color);
+    margin-bottom: 5px;
+    font-weight: bold;
+    border-bottom: 1px solid #333;
+    padding-bottom: 5px;
+}
+
+#skill-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.skill-slot {
+    position: relative;
+    width: 100%;
+    height: 35px;
+    background: rgba(0, 0, 0, 0.6);
+    border: 1px solid #444;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    /* Vertical center */
+    padding: 0 10px;
+    font-size: 0.9rem;
+    overflow: hidden;
+}
+
+.skill-key {
+    position: static;
+    /* Flow normally */
+    width: 25px;
+    font-weight: bold;
+    color: var(--accent-color);
+    border-right: 1px solid #444;
+    margin-right: 10px;
+}
+
+.skill-name {
+    margin-top: 0;
+    font-size: 0.85rem;
+    text-align: left;
+    white-space: nowrap;
+    z-index: 2;
+}
+
+.skill-slot.empty {
+    opacity: 0.3;
+}
+
+/* Cooldown Overlay: Background fills up */
+.cooldown-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    /* width will be controlled by JS */
+    background: rgba(255, 0, 0, 0.4);
+    z-index: 1;
+    transition: width 0.1s linear;
+}
+
+#dialogue-options {
+    margin-top: 15px;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+}
+
+.dialogue-btn {
+    background: #333;
+    border: 1px solid #666;
+    color: #eee;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.dialogue-btn:hover {
+    background: #555;
+    border-color: #888;
+}
+
+/* Global Utility */
+.hidden {
+    display: none !important;
+}
+
+/* Inventory Modal */
+.modal.full-screen {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.9);
+    z-index: 200;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: auto;
+    /* Enable Interaction */
+}
+
+.modal-content.large {
+    width: 800px;
+    max-width: 90%;
+    height: 600px;
+    display: flex;
+    flex-direction: column;
+}
+
+.inv-split {
+    display: flex;
+    flex: 1;
+    gap: 20px;
+    overflow: hidden;
+}
+
+.inv-left,
+.inv-right {
+    flex: 1;
+    border: 1px solid #444;
+    padding: 10px;
+    background: #111;
+    overflow-y: auto;
+}
+
+.inv-left h2,
+.inv-right h2 {
+    color: #ea4;
+    border-bottom: 1px solid #333;
+    padding-bottom: 5px;
+    margin-top: 0;
+}
+
+.equip-slot {
+    padding: 10px;
+    border: 1px solid #333;
+    margin-bottom: 5px;
+    background: #222;
+}
+
+.equip-slot:hover {
+    background: #333;
+    border-color: #ea4;
+}
+
+.inv-bag-list {
+    list-style: none;
+    padding: 0;
+}
+
+.inv-item {
+    background: #222;
+    border: 1px solid #333;
+    margin-bottom: 5px;
+    padding: 8px;
+    cursor: pointer;
+}
+
+.inv-item:hover {
+    background: #333;
+    border-color: #aaa;
+}
+
+.inv-item .item-name {
+    color: #eee;
+    font-weight: bold;
+}
+
+.inv-item .item-desc {
+    color: #888;
+    font-size: 0.8em;
+}
+
+/* Sidebar Summary */
+#equip-summary {
+    list-style: none;
+    padding: 0;
+    font-size: 0.9em;
+    color: #bbb;
+}
+
+#equip-summary li {
+    margin-bottom: 4px;
+}
+
+#inv-list li {
+    padding: 4px;
+    border-bottom: 1px solid #333;
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.9em;
+}
+
+#inv-list li:last-child {
+    border: none;
+}
+
+/* Dialogue Modal */
+#dialogue-modal {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 60%;
+    max-width: 800px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    z-index: 100;
+    pointer-events: auto;
+}
+
+#dialogue-modal.hidden {
+    display: none;
+}
+
+.dialogue-box {
+    width: 100%;
+    background: rgba(10, 10, 15, 0.95);
+    border: 2px solid var(--accent-color);
+    border-radius: 8px;
+    padding: 20px 30px;
+    box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+    color: var(--text-color);
+    font-size: 1.2rem;
+    position: relative;
+    animation: slideUp 0.3s ease-out;
+}
+
+#dialogue-text {
+    margin-bottom: 20px;
+    line-height: 1.5;
+}
+
+.dialogue-hint {
+    font-size: 0.8rem;
+    color: #888;
+    text-align: right;
+    margin-top: 10px;
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Quest Log Styles */
+.quest-list-full {
+    list-style: none;
+    padding: 20px;
+    flex: 1;
+    overflow-y: auto;
+}
+
+.quest-item {
+    background: #222;
+    border: 1px solid #444;
+    padding: 15px;
+    margin-bottom: 10px;
+    border-radius: 4px;
+}
+
+.quest-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1.2rem;
+    color: #eee;
+    border-bottom: 1px solid #333;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+}
+
+.quest-body {
+    color: #aaa;
+    line-height: 1.5;
+}

@@ -1,0 +1,1 @@
+window.MugRPG = window.MugRPG || {};
