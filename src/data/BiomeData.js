@@ -17,6 +17,7 @@
                 { id: "Slime", chance: 0.1 } // Placeholder for maybe a King Slime later?
             ],
             monsterProps: { respawnMultiplier: 1.5 },
+            boss: { id: "KingSlime", count: 1 }, // Guarantees 1 Boss Spawn
             features: ["chest"],
             placement: { terrain: "water", count: 1, radius: 6 }
         },
@@ -36,7 +37,8 @@
                 },
                 monsters: [{ id: "GiantRat", chance: 1.0 }],
                 monsterProps: { respawnMultiplier: 2 },
-                loot: ["chest"]
+                boss: { id: "GiantRatKing", count: 1 },
+                loot: ["potion", "gold", "sword_wood", "shield", "shoes_cloth"]
             }
         },
         GoblinCamp: {
@@ -88,7 +90,7 @@
                 },
                 monsters: [{ id: "Rabbit", chance: 1.0 }],
                 monsterProps: { respawnMultiplier: 2 },
-                loot: ["chest"]
+                loot: ["potion", "gold", "meat_rabbit"]
             }
         },
         SpiderNest: {
@@ -107,7 +109,7 @@
                 },
                 monsters: [{ id: "Spider", chance: 1.0 }],
                 monsterProps: { respawnMultiplier: 2 },
-                loot: ["chest", "chest"]
+                loot: ["potion", "ether", "gold", "gloves_leather"]
             }
         },
         WolfRock: {
@@ -158,8 +160,78 @@
                 },
                 monsters: [{ id: "Troll", chance: 1.0 }],
                 monsterProps: { respawnMultiplier: 3 },
-                loot: ["chest", "chest", "chest"]
+                loot: ["potion", "ether", "gold", "ring_mana", "armor_iron"]
             }
+        },
+        SnowField: {
+            id: "SnowField",
+            name: "설원",
+            type: "field_area",
+            recommendedLevel: 25,
+            tiles: {
+                floor: { type: 'snow', char: '.', color: '#fff', blocked: false, biome: 'snow_field' },
+                wall: { type: 'ice', char: '#', color: '#aaf', blocked: true, blocksSight: true, biome: 'snow_field' }
+            },
+            monsters: [
+                { id: "IceWolf", chance: 0.8 },
+                { id: "Yeti", chance: 0.2 }
+            ],
+            monsterProps: { respawnMultiplier: 2 },
+            features: ["chest"],
+            placement: { terrain: "snow", count: 2, radius: 10 }
+        },
+        Desert: {
+            id: "Desert",
+            name: "사막",
+            type: "field_area",
+            recommendedLevel: 18,
+            tiles: {
+                floor: { type: 'sand', char: '.', color: '#eb0', blocked: false, biome: 'desert' },
+                wall: { type: 'sandstone', char: '#', color: '#c90', blocked: true, blocksSight: true, biome: 'desert' }
+            },
+            monsters: [
+                { id: "SandWorm", chance: 0.5 },
+                { id: "Scorpion", chance: 0.5 }
+            ],
+            monsterProps: { respawnMultiplier: 2 },
+            features: ["chest"],
+            placement: { terrain: "sand", count: 3, radius: 10 }
+        },
+        Volcano: {
+            id: "Volcano",
+            name: "화산 지대",
+            type: "dungeon_entrance",
+            recommendedLevel: 40,
+            entranceTile: { type: 'dungeon_entrance', char: 'O', color: '#f50', blocked: false, biome: 'mountain', isEntrance: true, biomeId: 'Volcano' },
+            placement: { terrain: "mountain", count: 1 },
+            dungeonConfig: {
+                width: 50, height: 50,
+                levelType: "cave",
+                tiles: {
+                    floor: { type: 'lava_rock', char: '.', color: '#311', blocked: false, biome: 'volcano' },
+                    wall: { type: 'volcanic_rock', char: '#', color: '#522', blocked: true, blocksSight: true, biome: 'volcano' }
+                },
+                monsters: [{ id: "FireElemental", chance: 1.0 }],
+                monsterProps: { respawnMultiplier: 3 },
+                loot: ["potion", "ether", "gold", "sword_mithril", "armor_mithril"]
+            }
+        },
+        DeepForest: {
+            id: "DeepForest",
+            name: "깊은 숲",
+            type: "field_area",
+            recommendedLevel: 30,
+            tiles: {
+                floor: { type: 'moss', char: '.', color: '#040', blocked: false, biome: 'deep_forest' },
+                wall: { type: 'ancient_tree', char: 'T', color: '#030', blocked: true, blocksSight: true, biome: 'deep_forest' }
+            },
+            monsters: [
+                { id: "Ent", chance: 0.6 },
+                { id: "Bear", chance: 0.4 }
+            ],
+            monsterProps: { respawnMultiplier: 2 },
+            features: ["chest"],
+            placement: { terrain: "forest", count: 2, radius: 8 }
         }
     };
 })();

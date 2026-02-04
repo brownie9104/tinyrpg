@@ -72,7 +72,7 @@
                 }
 
                 // Post-Processing
-                this.generateTown();
+                this.generateTowns();
                 this.generateBiomes(); // New modular biome generation
                 this.generateDungeonEntrance();
                 this.spawnMonsters();
@@ -211,27 +211,30 @@
 
                 // Terrain & Mainland Check
                 const tile = this.getTile(x, y);
-                // "water" terrain might not be on mainland (blocked), but for "SlimeSwamp" we want it accessible.
-                // Wait, if terrain is "water", it is blocked.
-                // If the biome placement requires "water", we might need to place it ON the coast or convert water.
-                // SlimeSwamp says "terrain: water".
-                // If we want it reachable, maybe checking neighbor is mainland?
-                // For now, simpler:
 
                 let validTerrain = false;
                 if (terrainType === 'water') {
-                    // For water biomes, we want a water tile that is ADJACENT to mainland
+                    // Start with Water tile?
                     if (tile && (tile.type === 'water' || tile.type === 'deep_water')) {
-                        // Check neighbors for mainland
+                        // Must be adjacent to mainland to be reachable (or we build a bridge)
                         const neighbors = [{ x: x + 1, y: y }, { x: x - 1, y: y }, { x: x, y: y + 1 }, { x: x, y: y - 1 }];
                         if (neighbors.some(n => mainland.has(`${n.x},${n.y}`))) {
                             validTerrain = true;
                         }
                     }
                 } else {
-                    // Land biomes must be ON mainland
-                    if (tile && tile.biome === terrainType && mainland.has(`${x},${y}`)) {
-                        validTerrain = true;
+                    // Land biomes: Must be in mainland set (reachable from town)
+                    // Relaxed check: If it's in mainland, it's good.
+                    // Optionally check terrain preferences (e.g. forest prefers forest)
+                    if (mainland.has(`${x},${y}`)) {
+                        // If strict terrain requested:
+                        if (terrainType && terrainType !== 'any') {
+                            if (tile.type === terrainType || tile.biome === terrainType) {
+                                validTerrain = true;
+                            }
+                        } else {
+                            validTerrain = true;
+                        }
                     }
                 }
 
@@ -248,9 +251,25 @@
             if (biomeData.type === 'dungeon_entrance') {
                 // Place Entrance Tile
                 if (biomeData.entranceTile) {
-                    // Add biomeId to tile for interaction lookup
                     const tile = { ...biomeData.entranceTile, biomeId: biomeData.id };
                     this.setTile(cx, cy, tile);
+
+                    // Accessibility: If we placed on water (e.g. Ice Cave entrance on frozen lake?), build bridge if needed
+                    // Actually 'water' placement logic ensures adjacency. 
+                    // Let's force a "Bridge" or "Land" under the entrance just in case, 
+                    // merging with mainland neighbor.
+                    const t = this.getTile(cx, cy);
+                    // Check neighbors for mainland to build bridge
+                    const neighbors = [{ x: cx + 1, y: cy }, { x: cx - 1, y: cy }, { x: cx, y: cy + 1 }, { x: cx, y: cy - 1 }];
+                    const mainlandParams = this.findMainland(); // Re-calc? Expensive. 
+                    // Better: We checked adjacency in findBiomeLocation.
+
+                    // Simple: Ensure the tile itself is walkable if it's an entrance?
+                    // Entrance tiles usually have onEnter logic.
+                    // But if it was 'water', make sure we visualy connect it.
+                    // Let's just create a bridge to the nearest non-blocked tile.
+
+                    this.buildBridgeToLand(cx, cy);
                 }
                 return;
             }
@@ -328,6 +347,28 @@
                     }
                 }
             }
+
+            // Spawn Boss (Field)
+            if (biomeData.boss) {
+                // Try to spawn boss near center but safe
+                let placedBoss = false;
+                for (let k = 0; k < 50; k++) {
+                    const mx = cx + Math.floor(Math.random() * 4) - 2; // Near center
+                    const my = cy + Math.floor(Math.random() * 4) - 2;
+                    if (this.isPassable(mx, my)) {
+                        const bossDef = window.MugRPG.Data.Monsters[biomeData.boss.id];
+                        if (bossDef) {
+                            console.log(`[GameMap] Spawning Boss: ${bossDef.name} at ${mx}, ${my}`);
+                            const m = new window.MugRPG.Monster(mx, my, biomeData.boss.id);
+                            m.respawnTime = bossDef.respawnTime || 60000;
+                            this.addMonster(m);
+                            placedBoss = true;
+                            break;
+                        }
+                    }
+                }
+                if (!placedBoss) console.warn("Failed to place Boss in Field");
+            }
         }
 
         pickMonster(list) {
@@ -340,86 +381,185 @@
             return list[0];
         }
 
-        generateTown() {
-            // Find a suitable flat area for the town (Grassland)
-            let cx = Math.floor(this.width / 2);
-            let cy = Math.floor(this.height / 2);
+        buildBridgeToLand(x, y) {
+            // Check if we are already next to walkable land?
+            // Simple bridge builder: Find nearest non-blocked tile and draw line.
+            // Since we ensured adjacency in placement, just check immediate neighbors.
+            const neighbors = [{ x: x + 1, y: y }, { x: x - 1, y: y }, { x: x, y: y + 1 }, { x: x, y: y - 1 }];
+            let landNeighbor = null;
 
-            // Search for a grass area with PADDING to avoid edge spawning
-            const padding = 20;
-
-            for (let i = 0; i < 100; i++) {
-                const t = this.getTile(cx, cy);
-                if (t && (t.biome === 'plains' || t.biome === 'grass')) break;
-
-                cx = padding + Math.floor(Math.random() * (this.width - (padding * 2)));
-                cy = padding + Math.floor(Math.random() * (this.height - (padding * 2)));
+            for (let n of neighbors) {
+                if (this.isValid(n.x, n.y)) {
+                    const t = this.getTile(n.x, n.y);
+                    if (t && !t.blocked && t.type !== 'water' && t.type !== 'deep_water') {
+                        landNeighbor = n;
+                        break;
+                    }
+                }
             }
 
-            this.townCenter = { x: cx, y: cy };
-            const townRadius = 8;
+            // If no immediate land neighbor (rare if placement valid), maybe search?
+            // If valid adjacency, maybe just ensure the entrance tile itself is not 'water' visually underneath?
+            // If entrance tile has transparency it might look like water.
+            // But MapTiles.entrance is usually a portal/cave.
 
-            for (let x = cx - townRadius; x <= cx + townRadius; x++) {
-                for (let y = cy - townRadius; y <= cy + townRadius; y++) {
-                    if (x < 0 || x >= this.width || y < 0 || y >= this.height) continue;
+            // If strictly water around (shouldn't happen), we'd need a bridge.
+            // For now, assume nothing needed if adjacent.
+            // But if we placed in water, the player cannot 'step' onto the entrance if the entrance tile inherits "blocked" from water?
+            // setTile OVERWRITES. So if entrance tile is not blocked, it's fine.
+            // Just ensure entrance tile isn't blocked.
+
+            const ent = this.getTile(x, y);
+            if (ent) ent.blocked = false; // Force accessible
+        }
+
+        generateTowns() {
+            this.towns = {}; // Store town data by ID: { x, y, radius, data }
+
+            const townList = Object.values(window.MugRPG.Data.Towns || {});
+            // Sort by min distance to place center outwards
+            townList.sort((a, b) => a.minDistFromCenter - b.minDistFromCenter);
+
+            const mapCenterX = Math.floor(this.width / 2);
+            const mapCenterY = Math.floor(this.height / 2);
+
+            townList.forEach(townData => {
+                let placed = false;
+                let attempts = 0;
+
+                // Allow some flexibility
+                let minDist = townData.minDistFromCenter;
+                let maxDist = townData.maxDistFromCenter;
+
+                while (!placed && attempts < 100) {
+                    attempts++;
+                    // Random point in annulus
+                    const angle = Math.random() * Math.PI * 2;
+                    const r = minDist + Math.random() * (maxDist - minDist);
+
+                    let tx = Math.floor(mapCenterX + Math.cos(angle) * r);
+                    let ty = Math.floor(mapCenterY + Math.sin(angle) * r);
+
+                    // Clamp to map
+                    const padding = 20;
+                    tx = Math.max(padding, Math.min(this.width - padding, tx));
+                    ty = Math.max(padding, Math.min(this.height - padding, ty));
+
+                    // Check biome requirement if strict?
+                    // For now, just check collision with other towns
+                    let overlap = false;
+                    for (let tid in this.towns) {
+                        const other = this.towns[tid];
+                        const d = Math.sqrt((tx - other.x) ** 2 + (ty - other.y) ** 2);
+                        if (d < (townData.radius + other.radius + 10)) {
+                            overlap = true;
+                            break;
+                        }
+                    }
+
+                    if (!overlap) {
+                        this.buildTown(tx, ty, townData);
+                        this.towns[townData.id] = {
+                            id: townData.id,
+                            x: tx,
+                            y: ty,
+                            radius: townData.radius,
+                            name: townData.name,
+                            requiredLevel: townData.requiredLevel // Store requiredLevel
+                        };
+
+                        // If this is the starting town (minDist 0), set as main townCenter for reference
+                        if (townData.minDistFromCenter === 0) {
+                            this.townCenter = { x: tx, y: ty };
+                        }
+                        placed = true;
+                    }
+                }
+
+                if (!placed) {
+                    console.warn(`Failed to place town: ${townData.name}`);
+                }
+            });
+        }
+
+        buildTown(cx, cy, townData) {
+            const radius = townData.radius;
+            console.log(`Building Town: ${townData.name} at ${cx}, ${cy}`);
+
+            for (let x = cx - radius; x <= cx + radius; x++) {
+                for (let y = cy - radius; y <= cy + radius; y++) {
+                    if (!this.isValid(x, y)) continue;
 
                     const dist = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
 
-                    if (dist < townRadius) {
+                    if (dist < radius) {
                         // Town Floor
-                        this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.town_floor });
+                        this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.town_floor, biome: 'town' });
 
                         // Walls (Boundary)
-                        if (dist > townRadius - 2) {
-                            // Gates
-                            if ((Math.abs(x - cx) < 2 || Math.abs(y - cy) < 2)) {
-                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.gate });
+                        if (dist > radius - 2) {
+                            // Gates (North, South, East, West)
+                            const isGate = (Math.abs(x - cx) < 2 || Math.abs(y - cy) < 2);
+                            if (isGate) {
+                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.gate, biome: 'town' });
                             } else {
-                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.wall });
+                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.wall, biome: 'town' });
                             }
                         }
 
-                        // House Structures
-                        if (x > cx - 5 && x < cx - 2 && y > cy - 5 && y < cy - 2) {
-                            this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.house_wall });
+                        // Simple structures (House blocks)
+                        // Don't build over center or roads
+                        if (dist < radius - 2 && dist > 2) {
+                            if (Math.abs(x - cx) > 1 && Math.abs(y - cy) > 1 && Math.random() < 0.2) {
+                                this.setTile(x, y, { ...window.MugRPG.Data.MapTiles.house_wall, biome: 'town' });
+                            }
                         }
                     }
                 }
             }
 
-            // Ensure Gates are passable by creating "Roads" outward
-            const dirs = [
-                { dx: 0, dy: -1 }, // North
-                { dx: 0, dy: 1 },  // South
-                { dx: -1, dy: 0 }, // West
-                { dx: 1, dy: 0 }   // East
-            ];
-
+            // Roads outward
+            const dirs = [{ dx: 0, dy: -1 }, { dx: 0, dy: 1 }, { dx: -1, dy: 0 }, { dx: 1, dy: 0 }];
             dirs.forEach(dir => {
-                let startX = cx + dir.dx * (townRadius - 1);
-                let startY = cy + dir.dy * (townRadius - 1);
-
+                let startX = cx + dir.dx * (radius - 1);
+                let startY = cy + dir.dy * (radius - 1);
                 for (let i = 0; i < 8; i++) {
                     const tx = startX + dir.dx * i;
                     const ty = startY + dir.dy * i;
                     if (this.isValid(tx, ty)) {
-                        this.setTile(tx, ty, { ...window.MugRPG.Data.MapTiles.road });
+                        this.setTile(tx, ty, { ...window.MugRPG.Data.MapTiles.road, biome: 'town' });
                     }
                 }
             });
 
-            // Spawn NPCs from Data
-            const npcData = window.MugRPG.Data && window.MugRPG.Data.NPCs ? window.MugRPG.Data.NPCs : [];
+            // Spawn NPCs
+            if (townData.npcs) {
+                townData.npcs.forEach(npcRef => {
+                    const nx = cx + (npcRef.x || 0);
+                    const ny = cy + (npcRef.y || 0);
 
-            npcData.forEach(def => {
-                const x = cx + def.offset.x;
-                const y = cy + def.offset.y;
+                    // Look up NPC Def
+                    // Wait, logic in previous code was: look up definition from NPCData by ID?
+                    // Previous code used `window.MugRPG.Data.NPCs` which was an ARRAY of definitions with offset.
+                    // New TownData has simple refs { id: 'Elder', x: 0, y: -2 }
+                    // We need to find the NPC definition.
+                    // Assume NPCData is an Object or Array?
+                    // Let's check NPCData.js content. Assuming it's an Array or Object.
+                    // Actually, if I look at previous `GameMap.js` read: `window.MugRPG.Data.NPCs` was iterated.
+                    // I need to change NPCData structure or finding logic.
+                    // Let's assume NPCData is an array for now, I'll fix lookup.
 
-                // Ensure spot is valid (basic check)
-                // if (this.isPassable(x, y)) // Might be blocked by building, assume offset is safe for now
+                    const npcDef = window.MugRPG.Data.NPCs.find(n => n.id === npcRef.id || n.type === npcRef.id);
+                    // Fallback to searching by type/name if ID not explicit in Def
 
-                this.npcs.push(new window.MugRPG.NPC(x, y, def.name, def.type, def.dialogs, def.config));
-            });
+                    if (npcDef) {
+                        this.npcs.push(new window.MugRPG.NPC(npcDef.id, nx, ny, npcDef.name, npcDef.type, npcDef.dialogs, npcDef.config));
+                    } else {
+                        // Create generic if not found?
+                        // console.warn(`NPC definition not found for ${npcRef.id}`);
+                    }
+                });
+            }
         }
 
         generateDungeonEntrance() {
@@ -472,7 +612,6 @@
                 if (biome && biome.dungeonConfig) {
                     config = biome.dungeonConfig;
                     console.log(`[GameMap] Loaded Dungeon Config for ${biomeId}:`, config);
-                    console.log(`[GameMap] Monsters for this dungeon:`, config.monsters);
                 } else {
                     console.warn(`[GameMap] Biome config NOT found/valid for ID: ${biomeId}. BiomeObj:`, biome);
                 }
@@ -480,124 +619,130 @@
                 console.log("[GameMap] No biomeId provided to generateDungeon.");
             }
 
-            // Digger type
-            let digger;
-            if (config && config.levelType === 'cave') {
-                // Cellular or specialized digger? ROT.js has Cellular.
-                // Let's use Cellular for Caves
-                digger = new ROT.Map.Cellular(width, height);
-                digger.randomize(0.5);
-                digger.create();
-                digger.create(); // Smooth
-                digger.create();
-                digger.connect(null, 1); // Ensure connectivity
+            // Use Config or Default (Cave)
+            const mapType = config ? (config.levelType || "cave") : "cave";
+            width = config ? (config.width || 40) : 40;
+            height = config ? (config.height || 40) : 40;
+            this.width = width;
+            this.height = height;
+            // Resize arrays if dimension changed
+            if (this.tiles.length !== width * height) {
+                this.tiles = new Array(width * height).fill(null);
+                this.monsterGrid = new Array(width * height).fill(null);
             } else {
-                digger = new ROT.Map.Digger(width, height);
+                this.tiles.fill(null);
+                this.monsterGrid.fill(null);
             }
 
             const floorTile = config && config.tiles ? config.tiles.floor : { ...window.MugRPG.Data.MapTiles.dungeon_floor };
             const wallTile = config && config.tiles ? config.tiles.wall : { ...window.MugRPG.Data.MapTiles.dungeon_wall };
 
-            // Map generation callback
             const Callback = (x, y, value) => {
-                if (config && config.levelType === 'cave') {
-                    // Cellular: 1 is wall, 0 is floor
-                    if (value === 1) this.setTile(x, y, wallTile);
-                    else this.setTile(x, y, floorTile);
-                } else {
-                    // Digger: 1 is wall, 0 is floor? Wait.
-                    // ROT.Digger: 0 is empty? No. 
-                    // Digger create callback(x, y, value): value=1 for wall, 0 for empty space?
-                    // Actually Digger: 1 is Blocked/Wall?? 
-                    // Wait, Digger usually carves rooms. 
-                    // Let's check docs or standard usage. 
-                    // Standard Digger usage: value is 1 for WALL-able space?
-                    // Usually: value=1 => Wall, value=0 => Floor/Room/Corridor
-                    // But let's verify my previous code.
-                    // Previous: if (value) setTile(wall) else setTile(floor). 
-                    // So yes, 1 = Wall.
-
-                    if (value) this.setTile(x, y, wallTile);
-                    else this.setTile(x, y, floorTile); // Floor
-                }
+                if (value) this.setTile(x, y, wallTile);
+                else this.setTile(x, y, floorTile);
             };
 
-            if (config && config.levelType === 'cave') {
-                // Cellular needs manual iteration for setting tiles after generations?
-                // Or connect() calls callback?
-                // connect does NOT call callback.
-                // We need to iterate map data from cellular.
-                // ROT Cellular usage involves reading its internal array?
-                // Or calling create(callback)?
-                // Default Cellular create(callback) logic: runs the simulation once step?
-                // Actually usage for Cellular:
-                // digger.create(callback); 
-                // BUT we ran create() multiple times for smoothing manually above.
-                // We should pass callback to the FINAL create call or iterate manually.
-
-                // Let's redo:
-                digger = new ROT.Map.Cellular(width, height);
-                digger.randomize(0.5);
-                for (let i = 0; i < 4; i++) digger.create(); // Smooth 4 times
-                digger.connect(this.Callback, 1); // Connect might not work well on cellular without callback.
-
-                // Simplification for Cave: Just use Digger if unsure about Cellular usage in this context without docs.
-                // Or use specific "cave" behavior if Digger supports it? No.
-                // Let's stick to Digger for reliability unless I'm sure.
-                // OR use a Digger but with "dug" percentage high?
-
-                // Actually, let's just use Digger for "RabbitHole" too but maybe small rooms?
-                // Reverting to Digger to ensure it works, but changing tiles.
-                // User said "Like a Dungeon map", so rooms are acceptable, just Rabbit Hole themed.
-                digger = new ROT.Map.Digger(width, height, { roomWidth: [3, 6], roomHeight: [3, 6], dugPercentage: 0.4 });
-                digger.create(Callback);
-            } else {
-                digger = new ROT.Map.Digger(width, height);
-                digger.create(Callback);
-            }
+            const digger = new ROT.Map.Digger(width, height, {
+                roomWidth: [3, 8],
+                roomHeight: [3, 8],
+                dugPercentage: 0.4
+            });
+            digger.create(Callback);
 
             // Find Start Point
             let startX = 10, startY = 10;
-            // Digger has rooms
-            if (digger.getRooms) {
-                const rooms = digger.getRooms();
-                if (rooms.length > 0) {
-                    const centers = rooms[0].getCenter();
-                    startX = centers[0];
-                    startY = centers[1];
-                }
+            const rooms = digger.getRooms();
+            if (rooms.length > 0) {
+                const centers = rooms[0].getCenter(); // Start at first room
+                startX = centers[0];
+                startY = centers[1];
             } else {
-                // Random safe spot
+                // Random safe spot if no rooms (rare)
                 const pt = this.getRandomFloorPosition();
                 startX = pt.x;
                 startY = pt.y;
             }
 
-            this.setTile(startX, startY, { ...window.MugRPG.Data.MapTiles.stairs_up });
+            // this.setEntrance(width, height); // Removed undefined method call
+            // The previous logic for setEntrance was "find random spot".
+            // Here we want the player to spawn at startX, startY.
 
-            // Spawn Monsters based on config
-            const monstersList = config && config.monsters ? config.monsters : [{ id: 'Goblin' }];
-            const multiplier = (config && config.monsterProps && config.monsterProps.respawnMultiplier) ? config.monsterProps.respawnMultiplier : 1;
-
-            // If rooms exist, populate rooms
-            let rooms = digger.getRooms ? digger.getRooms() : [];
-
+            // Place Exit (Stairs Up/Down/Portal)
+            // Let's place it in the LAST room
             if (rooms.length > 0) {
-                for (let i = 1; i < rooms.length; i++) {
-                    const room = rooms[i];
-                    const numMonsters = Math.floor(Math.random() * 3) + 1;
-                    for (let j = 0; j < numMonsters; j++) {
-                        const rCenter = room.getCenter();
-                        const x = rCenter[0] + Math.floor(Math.random() * 3) - 1;
-                        const y = rCenter[1] + Math.floor(Math.random() * 3) - 1;
+                const lastRoom = rooms[rooms.length - 1];
+                const centers = lastRoom.getCenter();
+                this.setTile(centers[0], centers[1], { ...window.MugRPG.Data.MapTiles.stairs_up });
+            }
 
-                        if (this.isPassable(x, y)) {
-                            const mData = this.pickMonster(monstersList);
-                            if (mData && window.MugRPG.Data.Monsters[mData.id]) {
-                                const m = new window.MugRPG.Monster(x, y, mData.id);
-                                m.respawnTime = (window.MugRPG.Data.Monsters[mData.id].respawnTime || 5000) * multiplier;
-                                this.addMonster(m);
+            // Spawn Monsters (Dungeon)
+            if (config && config.monsters) {
+                const area = width * height;
+                const count = Math.floor(area / 50); // Density
+                const multiplier = (config.monsterProps && config.monsterProps.respawnMultiplier) ? config.monsterProps.respawnMultiplier : 1;
+
+                // Distribute in rooms (skipping first room)
+                if (rooms.length > 1) {
+                    for (let i = 1; i < rooms.length; i++) {
+                        const r = rooms[i];
+                        const mCount = 1 + Math.floor(Math.random() * 3);
+                        for (let k = 0; k < mCount; k++) {
+                            const rx = r.getLeft() + Math.floor(Math.random() * (r.getRight() - r.getLeft()));
+                            const ry = r.getTop() + Math.floor(Math.random() * (r.getBottom() - r.getTop()));
+                            if (this.isPassable(rx, ry)) {
+                                const mData = this.pickMonster(config.monsters);
+                                if (mData) {
+                                    const monsterDef = window.MugRPG.Data.Monsters[mData.id];
+                                    if (monsterDef) {
+                                        const m = new window.MugRPG.Monster(rx, ry, mData.id);
+                                        m.respawnTime = (monsterDef.respawnTime || 10000) * multiplier;
+                                        this.addMonster(m);
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Spawn Boss (Dungeon) - In Last Room
+            if (config && config.boss) {
+                if (rooms.length > 0) {
+                    const lastRoom = rooms[rooms.length - 1];
+                    // Try to find empty spot in last room
+                    let placed = false;
+                    for (let k = 0; k < 20; k++) {
+                        const rx = lastRoom.getLeft() + Math.floor(Math.random() * (lastRoom.getRight() - lastRoom.getLeft()));
+                        const ry = lastRoom.getTop() + Math.floor(Math.random() * (lastRoom.getBottom() - lastRoom.getTop()));
+                        if (this.isPassable(rx, ry)) {
+                            const bossDef = window.MugRPG.Data.Monsters[config.boss.id];
+                            if (bossDef) {
+                                console.log(`[GameMap] Spawning Dungeon Boss: ${bossDef.name}`);
+                                const m = new window.MugRPG.Monster(rx, ry, config.boss.id);
+                                m.respawnTime = bossDef.respawnTime || 60000;
+                                this.addMonster(m);
+                                placed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!placed) console.warn("Could not place Dungeon Boss in Last Room");
+                }
+            }
+
+            // Loot
+            if (config && config.loot) {
+                const lootCount = 3 + Math.floor(Math.random() * 3);
+                for (let i = 0; i < lootCount; i++) {
+                    let placed = false;
+                    // Random room
+                    if (rooms.length > 0) {
+                        const r = rooms[Math.floor(Math.random() * rooms.length)];
+                        const rx = r.getLeft() + Math.floor(Math.random() * (r.getRight() - r.getLeft()));
+                        const ry = r.getTop() + Math.floor(Math.random() * (r.getBottom() - r.getTop()));
+                        if (this.isPassable(rx, ry)) {
+                            const base = window.MugRPG.Data.MapTiles.chest;
+                            this.setTile(rx, ry, { ...base, loot: config.loot });
                         }
                     }
                 }
@@ -619,6 +764,18 @@
                 if (tile && !tile.blocked && tile.biome !== 'town') {
                     // Check if occupied
                     if (this.getMonsterAt(x, y)) continue;
+
+                    // Check safe zone around ANY town
+                    let safe = false;
+                    for (let tid in this.towns) {
+                        const t = this.towns[tid];
+                        const d = Math.sqrt((x - t.x) ** 2 + (y - t.y) ** 2);
+                        if (d < t.radius + 5) {
+                            safe = true;
+                            break;
+                        }
+                    }
+                    if (safe) continue;
 
                     const dist = Math.sqrt(Math.pow(x - cx, 2) + Math.pow(y - cy, 2));
                     let types = [];

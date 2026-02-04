@@ -262,6 +262,15 @@
                 return;
             }
 
+            if (dx !== 0 || dy !== 0 || ['q', 'w', 'e', 'r', 'z', ' '].includes(key)) {
+                if (this.isAutoHunting) {
+                    this.isAutoHunting = false;
+                    this.autoHuntStartPos = null;
+                    this.log("수동 조작으로 인해 자동 사냥이 종료되었습니다.");
+                    this.updateSidebarUI();
+                }
+            }
+
             if (dx !== 0 || dy !== 0) {
                 // Update Facing Immediate (Allow turning even if blocked)
                 if (dx > 0) this.player.facing = { x: 1, y: 0 };
@@ -493,6 +502,28 @@
             }
         }
 
+        getDungeonList() {
+            const list = [];
+            // Add Towns
+            if (this.map.towns) {
+                Object.values(this.map.towns).forEach(t => {
+                    list.push({
+                        ...t,
+                        level: t.requiredLevel || 1,
+                        type: 'town'
+                    });
+                });
+            }
+            // Add Biomes/Dungeons
+            if (this.map.generatedBiomes) {
+                list.push(...this.map.generatedBiomes);
+            }
+
+            // Sort by Level
+            list.sort((a, b) => (a.level || 1) - (b.level || 1));
+            return list;
+        }
+
         renderDungeonList() {
             const uiData = window.MugRPG.Data.UI.DungeonList;
             const content = document.getElementById(uiData.containerId);
@@ -502,12 +533,12 @@
             content.innerHTML = "";
             pagination.innerHTML = "";
 
-            if (!this.map.generatedBiomes || this.map.generatedBiomes.length === 0) {
+            const list = this.getDungeonList();
+
+            if (list.length === 0) {
                 content.innerHTML = `<div style='text-align:center; color:#888;'>${uiData.emptyMessage}</div>`;
                 return;
             }
-
-            const list = this.map.generatedBiomes;
             const totalPages = Math.ceil(list.length / this.dungeonItemsPerPage);
 
             // Validate Page
@@ -538,28 +569,45 @@
                 div.onclick = () => {
                     this.dungeonSelectionIndex = globalIndex;
                     this.renderDungeonList();
-                    // Optional: double click or just select?
-                    // Let's just select visually for click, and provide Button
                 };
 
                 const levelColor = biome.level > this.player.level + 3 ? '#f44' : (biome.level < this.player.level - 2 ? '#888' : '#fff');
+                const coords = biome.x && biome.y ? ` (${biome.x},${biome.y})` : '';
 
                 div.innerHTML = `
                     <div>
-                        <div style="font-size:1.1em; font-weight:bold; color:${active ? '#fff' : '#ddd'};">${active ? '▶ ' : ''}${biome.name}</div>
+                        <div style="font-size:1.1em; font-weight:bold; color:${active ? '#fff' : '#ddd'};">${active ? '▶ ' : ''}${biome.name}${coords}</div>
                         <div style="font-size:0.9em; color:${levelColor};">권장 레벨: ${biome.level}</div>
                     </div>
                 `;
 
                 const btn = document.createElement("button");
-                btn.innerText = "이동";
-                btn.className = "dialogue-btn";
+                const requiredLevel = biome.requiredLevel || (biome.level || 1); // Use requiredLevel for towns, or recommend level for dungeons?? 
+                // Wait, Biomes usually have recommendedLevel. Towns have requiredLevel (hard cap?). 
+                // Let's treat 'requiredLevel' as hard cap.
+
+                let canEnter = true;
+                if (biome.type === 'town' && biome.requiredLevel && this.player.level < biome.requiredLevel) {
+                    canEnter = false;
+                }
+
+                if (canEnter) {
+                    btn.innerText = "이동";
+                    btn.className = "dialogue-btn";
+                    btn.onclick = (e) => {
+                        e.stopPropagation();
+                        this.startAutoTravel(biome);
+                        this.toggleDungeonList();
+                    };
+                } else {
+                    btn.innerText = `Lv.${biome.requiredLevel} 필요`;
+                    btn.className = "dialogue-btn disabled";
+                    btn.style.background = "#555";
+                    btn.style.color = "#999";
+                    btn.style.cursor = "not-allowed";
+                    btn.onclick = (e) => e.stopPropagation();
+                }
                 btn.style.padding = "5px 10px";
-                btn.onclick = (e) => {
-                    e.stopPropagation();
-                    this.startAutoTravel(biome);
-                    this.toggleDungeonList();
-                };
 
                 div.appendChild(btn);
                 content.appendChild(div);
@@ -669,7 +717,9 @@
         }
 
         handleDungeonListInput(event) {
-            const list = this.map.generatedBiomes || [];
+            // Re-generate list to match render logic
+            const list = this.getDungeonList();
+
             if (list.length === 0) {
                 if (event.key === 'Escape' || event.key === 'Esc' || event.key === 'h' || event.key === 'H') {
                     this.toggleDungeonList();
@@ -740,19 +790,28 @@
         }
 
         startAutoTravel(target) {
+            // Disable Auto Hunt
+            if (this.isAutoHunting) {
+                this.isAutoHunting = false;
+                this.autoHuntStartPos = null;
+                this.log("이동을 시작하여 자동 사냥이 종료되었습니다.");
+                this.updateSidebarUI();
+            }
+
             this.log(`${target.name}으로 이동 경로를 탐색합니다...`);
             const path = window.MugRPG.PathfindingSystem.findPath(this.player.x, this.player.y, target.x, target.y, this.map);
 
             if (path && path.length > 0) {
-                this.startAutoMove(path);
+                this.startAutoMove(path, true); // Enable Travel Mode
                 this.log(`이동 시작! (${path.length} 걸음)`);
             } else {
                 this.log("길을 찾을 수 없습니다. (섬이거나 막혀있음)");
             }
         }
 
-        startAutoMove(path) {
+        startAutoMove(path, isTravelMode = false) {
             this.currentPath = path;
+            this.isTravelMode = isTravelMode; // Store mode
             this.processAutoMove = null; // Override any custom processor
             this.autoMoveTimer = 0;
         }
@@ -779,34 +838,75 @@
 
             container.innerHTML = `
                 <h2>임무 목록</h2>
-                <ul class="quest-list-full"></ul>
+                <div id="quest-log-list" style="height:400px; overflow-y:auto; padding-right:10px;"></div>
                 <div style="margin-top:20px; text-align:right;">
                     <button id="close-quest-btn">닫기 (J)</button>
                 </div>
             `;
 
             document.getElementById("close-quest-btn").onclick = () => this.toggleQuestLog();
+            const listContainer = document.getElementById("quest-log-list");
 
-            const list = container.querySelector(".quest-list-full");
+            // 1. Main Story
+            const storyStepId = this.player.storyStep || 1;
+            const storyStep = window.MugRPG.Data.Story && window.MugRPG.Data.Story.Steps ? window.MugRPG.Data.Story.Steps[storyStepId] : null;
+
+            if (storyStep) {
+                const storyDiv = document.createElement("div");
+                storyDiv.className = "quest-item story-quest";
+                storyDiv.style.cssText = "background:rgba(238, 170, 68, 0.1); border:1px solid #ea4; padding:10px; margin-bottom:15px; border-radius:4px;";
+
+                let progressHtml = "";
+                if (storyStep.count) {
+                    progressHtml = `<div style="text-align:right; color:#ddd; margin-top:5px;">진행: <span style="color:#fff; font-weight:bold;">${this.player.storyProgress || 0}</span> / ${storyStep.count}</div>`;
+                }
+
+                storyDiv.innerHTML = `
+                    <div style="font-size:1.2em; font-weight:bold; color:#ea4; margin-bottom:5px;">[메인] ${storyStep.title}</div>
+                    <div style="color:#ccc; line-height:1.4;">${storyStep.description}</div>
+                    ${progressHtml}
+                `;
+                listContainer.appendChild(storyDiv);
+            } else {
+                const completedDiv = document.createElement("div");
+                completedDiv.style.cssText = "padding:15px; text-align:center; color:#888; border:1px solid #444; margin-bottom:15px;";
+                completedDiv.innerText = "메인 스토리를 모두 완료했습니다!";
+                listContainer.appendChild(completedDiv);
+            }
+
+            // 2. Side Quests
             if (this.player.quests && this.player.quests.length > 0) {
                 this.player.quests.forEach(q => {
-                    const li = document.createElement("li");
-                    li.className = "quest-item";
-                    const status = q.completed ? '<span style="color:#4f4">[완료]</span>' : '<span style="color:#ea4">[진행 중]</span>';
-                    li.innerHTML = `
-                        <div class="quest-header">
-                            <span class="quest-title">${q.name}</span>
-                            ${status}
-                        </div>
-                        <div class="quest-body">
-                            목표: ${(q.type === 'collect' ? window.MugRPG.ItemSystem.get(q.target).name : q.target)} ${q.count}${q.type === 'collect' ? '개 수집' : '마리 처치'}<br>
-                            진행: ${q.progress || 0} / ${q.count}
+                    const div = document.createElement("div");
+                    div.className = "quest-item side-quest";
+                    div.style.cssText = "background:rgba(50,50,50,0.5); border:1px solid #444; padding:10px; margin-bottom:10px; border-radius:4px;";
+
+                    const status = q.completed ? '<span style="color:#4f4; float:right;">[완료]</span>' : '<span style="color:#aaa; float:right;">[진행 중]</span>';
+
+                    // Localize Target
+                    let targetName = q.target;
+                    if (q.type === 'collect' && window.MugRPG.ItemSystem) {
+                        const item = window.MugRPG.ItemSystem.get(q.target);
+                        if (item) targetName = item.name;
+                    } else if (window.MugRPG.Data.Monsters && window.MugRPG.Data.Monsters[q.target]) {
+                        targetName = window.MugRPG.Data.Monsters[q.target].name;
+                    }
+
+                    div.innerHTML = `
+                        <div style="font-weight:bold; color:#4fa; margin-bottom:5px;">${q.name} ${status}</div>
+                        <div style="color:#bbb; font-size:0.9em; margin-bottom:5px;">${q.desc}</div>
+                        <div style="background:#222; padding:5px; border-radius:4px; font-size:0.9em; color:#ddd;">
+                            목표: ${targetName} ${q.count}${q.type === 'collect' ? '개 수집' : '마리 처치'}
+                            <span style="float:right; color:${q.completed ? '#4f4' : '#eb0'};">${q.progress || 0} / ${q.count}</span>
                         </div>
                     `;
-                    list.appendChild(li);
+                    listContainer.appendChild(div);
                 });
             } else {
-                list.innerHTML = "<li style='padding:20px; color:#888;'>진행 중인 임무가 없습니다.</li>";
+                const noSideDiv = document.createElement("div");
+                noSideDiv.style.cssText = "padding:10px; text-align:center; color:#666;";
+                noSideDiv.innerText = "진행 중인 서브 임무가 없습니다.";
+                listContainer.appendChild(noSideDiv);
             }
         }
 
@@ -976,32 +1076,74 @@
             }
         }
         tryInteract() {
-            // Check neighbors
+            // Priority 1: Check neighbors for NPCs
             const neighbors = [
                 { x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }
             ];
+
             for (let offset of neighbors) {
                 const nx = this.player.x + offset.x;
                 const ny = this.player.y + offset.y;
                 const npc = this.map.npcs.find(n => n.x === nx && n.y === ny);
+
                 if (npc) {
-                    npc.interact(this.player, this);
-                    return true;
-                }
-                const tile = this.map.getTile(nx, ny);
-                if (tile) {
-                    if (tile.isEntrance) {
-                        this.enterDungeon(tile.biomeId);
-                        return true;
-                    } else if (tile.isExit) {
-                        this.exitDungeon();
-                        return true;
-                    } else if (tile.isChest) {
-                        this.openChest(tile, nx, ny);
-                        return true;
+                    // Story Dialogue Check
+                    let storyHandled = false;
+                    if (window.MugRPG.StorySystem) {
+                        const step = window.MugRPG.StorySystem.getCurrentStep(this.player);
+                        console.log(`[Interaction] NPC: ${npc.id} (${npc.type}), Step: ${step ? step.id : 'None'}, Trigger: ${step ? step.trigger : '-'}, Target: ${step ? step.target : '-'}`);
+
+                        if (step && step.trigger === 'talk_npc' && step.target === (npc.id || npc.type)) {
+                            console.log("Triggering Story Dialogue");
+                            if (step.startDialogue && step.startDialogue.length > 0) {
+                                storyHandled = true;
+                                this.showDialogueSequence(step.startDialogue, () => {
+                                    window.MugRPG.StorySystem.checkProgress(this.player, { type: 'talk_npc', target: npc.id || npc.type });
+                                });
+                            }
+                        }
                     }
+
+                    if (!storyHandled) {
+                        npc.interact(this.player, this);
+                    }
+                    return true; // Stop after interacting
                 }
             }
+
+            // Priority 2: Check Tile in front (Facing)
+            // Use current facing direction if available, otherwise just check under? 
+            // Usually chest is 'bump' or 'interact'. Walls/Chests block movement.
+            // Let's check the tile the player is FACING.
+            const fx = this.player.x + this.player.facing.x;
+            const fy = this.player.y + this.player.facing.y;
+            const tile = this.map.getTile(fx, fy);
+
+            if (tile) {
+                if (tile.isEntrance) {
+                    this.enterDungeon(tile.biomeId);
+                    return true;
+                } else if (tile.isExit) {
+                    this.exitDungeon();
+                    return true;
+                } else if (tile.isChest) {
+                    this.openChest(tile, fx, fy);
+                    return true;
+                }
+            }
+
+            // Priority 3: Check Tile UNDER player (for Exits/Entrances you stand on)
+            const tileUnder = this.map.getTile(this.player.x, this.player.y);
+            if (tileUnder) {
+                if (tileUnder.isEntrance) {
+                    this.enterDungeon(tileUnder.biomeId);
+                    return true;
+                } else if (tileUnder.isExit) {
+                    this.exitDungeon();
+                    return true;
+                }
+            }
+
             return false;
         }
 
@@ -1074,6 +1216,21 @@
                 this.dialogueSelection = 0;
                 this.updateDialogueSelection(optDiv.querySelectorAll("button"));
             }
+        }
+
+        showDialogueSequence(lines, onComplete) {
+            let index = 0;
+            const next = () => {
+                if (index >= lines.length) {
+                    this.closeDialogue();
+                    if (onComplete) onComplete();
+                    return;
+                }
+                const line = lines[index];
+                index++;
+                this.showDialogue(line, [{ label: "다음", action: next }]);
+            };
+            next();
         }
 
         closeDialogue() {
@@ -1324,8 +1481,11 @@
                     equipment: this.player.equipment,
                     skills: this.player.skills,
                     learnedSkills: Array.from(this.player.learnedSkills || []), // Save Learned Skills
-                    subclass: this.player.subclass || null, // Save Subclass
-                    cooldowns: this.player.cooldowns
+                    subclass: this.player.subclass || null,
+                    cooldowns: this.player.cooldowns,
+                    // Story Progress
+                    storyStep: this.player.storyStep,
+                    storyProgress: this.player.storyProgress
                 },
                 seed: saveSeed, // Save Map Seed
                 timestamp: new Date().toISOString()
@@ -1448,6 +1608,8 @@
                     <div style="background:#222; padding:5px; border:1px solid #444;">임무 [J]</div>
                     <div style="background:#222; padding:5px; border:1px solid #444;">스킬 [K]</div>
                 </div>
+                
+
                 <div style="margin-top:10px; border-bottom:1px solid #666; font-size:1em; color:#ddd; padding-bottom:2px;">Equipment</div>
                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px; font-size:0.8em; margin-top:5px;">
                     <div style="background:#1a1a1a; padding:4px; border:1px solid #333; overflow:hidden; white-space:nowrap; text-align:center;" title="Weapon" id="sb-eq-weapon">-</div>
@@ -1522,6 +1684,10 @@
             setBar(this.ui.mpBar, this.player.stats.mp, this.player.stats.maxMp, "#44f", document.getElementById("sb-mp-bar-fill-text"));
 
             if (this.ui.gold) this.ui.gold.innerText = `${this.player.gold}`;
+
+            // Active Quest Update
+            // Active Quest Update
+
 
             // Equipment
             const eq = this.player.equipment || {};
@@ -1636,7 +1802,15 @@
                 this.player.gold = saved.gold || 0;
                 this.player.inventory = saved.inventory || [];
                 this.player.quests = saved.quests || [];
-                this.player.equipment = saved.equipment || {};
+                // Ensure equipment slots are initialized (for old saves)
+                this.player.equipment = {
+                    weapon: null, shield: null, armor: null, shoes: null, gloves: null, ring: null,
+                    ...saved.equipment
+                };
+
+                // Restore Story Progress
+                this.player.storyStep = saved.storyStep || 1;
+                this.player.storyProgress = saved.storyProgress || 0;
 
                 this.log(`돌아오신 것을 환영합니다, ${this.player.name}님!`);
             } else {
@@ -1654,6 +1828,8 @@
                     });
                 }
             }
+
+
         }
 
         initTestMode() {
@@ -1798,9 +1974,15 @@
                 this.player.lastKilledMonster = monster.name;
             }
 
+            if (window.MugRPG.StorySystem) {
+                // Use originalType (ID) for story checking
+                const targetId = monster.originalType || monster.name; // Fallback to name if ID missing
+                window.MugRPG.StorySystem.checkProgress(this.player, { type: 'kill_monster', target: targetId });
+            }
+
             const expMult = window.MugRPG.Settings ? window.MugRPG.Settings.ExpMultiplier : 1.0;
             const exp = Math.floor(monster.maxHp * 2 * expMult);
-            const gold = Math.floor(monster.maxHp * 0.5) + 10;
+            const gold = Math.floor(monster.maxHp * 0.1) + 5;
 
             this.player.gainExp(exp);
             this.player.gold = (this.player.gold || 0) + gold;
@@ -2118,23 +2300,46 @@
             const newY = this.player.y + dy;
 
             // Collision Check with optimization
+            // Priority 1: Monsters
             const monster = this.map.getMonsterAt(newX, newY);
             if (monster && !monster.isDead) {
-                this.log("몬스터가 길을 막고 있습니다.");
-                this.stopAutoMove();
-                return;
+                if (this.isTravelMode) {
+                    // Travel Mode: Ignore Monster (Ghost Mode)
+                    // console.log("Travel Mode: Passing through monster.");
+                } else {
+                    this.log("몬스터가 길을 막고 있습니다.");
+                    this.stopAutoMove();
+                    return;
+                }
             }
 
+            // Priority 2: NPCs
             const npc = this.map.npcs.find(n => n.x === newX && n.y === newY);
             if (npc) {
-                this.stopAutoMove();
-                npc.interact(this.player, this);
-                return;
+                if (this.isTravelMode) {
+                    // Travel Mode: Ignore NPC interaction
+                } else {
+                    this.stopAutoMove();
+                    npc.interact(this.player, this);
+                    return;
+                }
             }
 
-            if (!this.map.isPassable(newX, newY)) {
-                this.stopAutoMove();
-                return;
+            // Priority 3: Walls / Terrain
+            // If in Travel Mode and blocked by monster, isPassable returns false.
+            // We need to check pure tile blocking if we want to "ghost" through monsters.
+            if (this.isTravelMode) {
+                const tile = this.map.getTile(newX, newY);
+                if (!tile || tile.blocked) {
+                    this.log("길이 막혀 이동할 수 없습니다.");
+                    this.stopAutoMove();
+                    return;
+                }
+            } else {
+                if (!this.map.isPassable(newX, newY)) {
+                    this.stopAutoMove();
+                    return;
+                }
             }
 
             this.player.move(dx, dy, this.map);
@@ -2415,6 +2620,12 @@
 
             if (!this.autoHuntStartPos || !this.player) return;
 
+            // Initialize Stationary Tracking
+            if (!this.autoHuntLastPos) {
+                this.autoHuntLastPos = { x: this.player.x, y: this.player.y };
+                this.autoHuntStationaryAttackCount = 0;
+            }
+
             // Find valid target within 15 tiles of Start Position
             const targets = this.map.monsters.filter(m => {
                 if (m.isDead) return false;
@@ -2428,8 +2639,71 @@
 
             if (targets.length === 0) return;
 
+            // Anti-Stuck Logic: Force Move if attacked 3 times from same spot
+            if (this.autoHuntStationaryAttackCount >= 3) {
+                // Force move to random valid neighbor (Up, Down, Left, Right)
+                const neighbors = [
+                    { x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }
+                ];
+                // Shuffle
+                for (let i = neighbors.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [neighbors[i], neighbors[j]] = [neighbors[j], neighbors[i]];
+                }
+
+                for (let n of neighbors) {
+                    const nx = this.player.x + n.x;
+                    const ny = this.player.y + n.y;
+                    if (this.map.isPassable(nx, ny) && !this.map.getMonsterAt(nx, ny) && !this.map.getNPCAt(nx, ny)) {
+                        if (this.player.move(n.x, n.y, this.map)) {
+                            this.autoHuntStationaryAttackCount = 0; // Reset
+                            this.autoHuntLastPos = { x: this.player.x, y: this.player.y };
+                            this.updateDisplay();
+                            this.updateSidebarUI();
+                            return; // Consumes 'turn'/tick
+                        }
+                    }
+                }
+                // If can't move, just reset to avoid infinite loop trying
+                this.autoHuntStationaryAttackCount = 0;
+            }
+
             const target = targets[0];
             const dist = Math.abs(this.player.x - target.x) + Math.abs(this.player.y - target.y);
+
+            // [FIX] Evasion Logic: If overlapping (dist === 0), move to random neighbor
+            if (dist === 0) {
+                const neighbors = [
+                    { x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 },
+                    { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }
+                ];
+                // Shuffle
+                for (let i = neighbors.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [neighbors[i], neighbors[j]] = [neighbors[j], neighbors[i]];
+                }
+
+                let moved = false;
+                for (let n of neighbors) {
+                    const nx = this.player.x + n.x;
+                    const ny = this.player.y + n.y;
+
+                    // Check strict passability (including monsters)
+                    // Note: player.move() already checks map boundaries and isPassable.
+                    // But we want to ensure we don't just swap with another monster or hit a wall.
+                    // Explicitly check for monster presence to avoid bumping.
+                    if (this.map.isPassable(nx, ny) && !this.map.getMonsterAt(nx, ny) && !this.map.getNPCAt(nx, ny)) {
+                        moved = this.player.move(n.x, n.y, this.map);
+                        if (moved) {
+                            this.updateDisplay();
+                            this.updateSidebarUI();
+                            return; // Success, wait for next tick
+                        }
+                    }
+                }
+
+                if (!moved) this.log("움직일 공간이 없습니다!");
+            }
 
             let skillUsed = false;
             const slotIndices = [3, 2, 1, 0];
@@ -2465,6 +2739,16 @@
 
                     window.MugRPG.SkillSystem.execute(skillId, this.player, this.map, this);
                     skillUsed = true;
+
+                    // Track Stationary Attack
+                    if (this.player.x === this.autoHuntLastPos.x && this.player.y === this.autoHuntLastPos.y) {
+                        this.autoHuntStationaryAttackCount = (this.autoHuntStationaryAttackCount || 0) + 1;
+                    } else {
+                        // Position changed (maybe by skill like teleport?)
+                        this.autoHuntLastPos = { x: this.player.x, y: this.player.y };
+                        this.autoHuntStationaryAttackCount = 0;
+                    }
+
                     break;
                 }
             }
@@ -2482,6 +2766,10 @@
                     if (this.player.move(dx, dy, this.map)) {
                         this.updateDisplay();
                         this.updateSidebarUI();
+
+                        // Reset Stationary Count on Move
+                        this.autoHuntLastPos = { x: this.player.x, y: this.player.y };
+                        this.autoHuntStationaryAttackCount = 0;
                     }
                 }
             }

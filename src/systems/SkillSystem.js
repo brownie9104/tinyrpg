@@ -755,6 +755,40 @@
             }
         }
 
+        static castSmash(source, map, scene, skill) {
+            // Strong Melee Attack with Stun/Knockback?
+            const damage = skill.damage || 30;
+            scene.log(`${source.name}의 강력한 스매쉬!`);
+
+            // Frontal Cone or just single target?
+            // "Smash" usually implies impact. Let's do small area (1 radius)
+            this.applyAreaDamage(source.x, source.y, 1, map, (m) => {
+                if (!SkillSystem.isValidTarget(source, m)) return;
+                const died = m.takeDamage(damage);
+                scene.addFloatingText(m.x, m.y, `${damage}`, '#f44');
+                if (scene.vfx) scene.vfx.playEffect('hit', m.x, m.y); // Explosion or heavy hit
+                if (died) scene.onMonsterDeath(m);
+            });
+            return true;
+        }
+
+        static castSmash(source, map, scene, skill) {
+            // Strong Melee Attack with Stun/Knockback?
+            const damage = skill.damage || 30;
+            scene.log(`${source.name}의 강력한 스매쉬!`);
+
+            // Frontal Cone or just single target?
+            // "Smash" usually implies impact. Let's do small area (1 radius)
+            this.applyAreaDamage(source.x, source.y, 1, map, (m) => {
+                if (!SkillSystem.isValidTarget(source, m)) return;
+                const died = m.takeDamage(damage);
+                scene.addFloatingText(m.x, m.y, `${damage}`, '#f44');
+                if (scene.vfx) scene.vfx.playEffect('hit', m.x, m.y); // Explosion or heavy hit
+                if (died) scene.onMonsterDeath(m);
+            });
+            return true;
+        }
+
         static castHeadshot(source, dx, dy, map, scene, skill) {
             const range = skill.range || 6;
             const maxTargets = skill.targets || 3;

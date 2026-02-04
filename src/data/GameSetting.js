@@ -2,9 +2,9 @@
     window.MugRPG = window.MugRPG || {};
     window.MugRPG.Settings = {
         // Game Balance
-        ExpMultiplier: 1.0,
-        MonsterHpMultiplier: 1.0,
-        MonsterAtkMultiplier: 1.0,
+        ExpMultiplier: 0.3,
+        MonsterHpMultiplier: 2.5,
+        MonsterAtkMultiplier: 1.5,
 
         // Player Stat Scaling (Per 1 Stat Point)
         StatScalings: {

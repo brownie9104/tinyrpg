@@ -29,6 +29,10 @@
             this.quests = []; // Active quests
             this.lastKilledMonster = null; // Track last killed for Revive skill
 
+            // Story
+            this.storyStep = 1;
+            this.storyProgress = 0;
+
             // Equipment
             this.equipment = {
                 weapon: null,

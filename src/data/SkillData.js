@@ -51,7 +51,11 @@
 
         // Monster Skills
         100: { name: '몬스터 베기', type: 'melee', damage: 0, cooldown: 1000, isMonster: true }, // damage = 0 means uses base atk
-        101: { name: '몬스터 사격', type: 'projectile', damage: 0, cooldown: 2000, isMonster: true }
+        101: { name: '몬스터 사격', type: 'projectile', damage: 0, cooldown: 2000, isMonster: true },
+
+        // Boss Skills
+        200: { name: '킹 슬라임 점프', type: 'area-self-large', damage: 150, cooldown: 8000, isMonster: true }, // Large AOE
+        201: { name: '쥐 떼의 분노', type: 'buff', damage: 0, cooldown: 15000, duration: 8000, isMonster: true } // Atk Speed Buff logic needs implementation in Monster.js? Or generic buff?
     };
 
     window.MugRPG.Data.Subclasses = {
@@ -76,55 +80,55 @@
     window.MugRPG.Data.ClassSkills = {
         'Mage': [
             { id: 2, level: 1 }, // Fireball
-            { id: 3, level: 3 }, // Cone Breath
-            { id: 6, level: 5 }  // Meteor Strike (Base)
+            { id: 3, level: 5 }, // Cone Breath
+            { id: 6, level: 10 }  // Meteor Strike (Base)
         ],
         'Necromancer': [
-            { id: 20, level: 8 }, // Summon Skeleton
-            { id: 21, level: 10 } // Revive
+            { id: 20, level: 15 }, // Summon Skeleton
+            { id: 21, level: 20 } // Revive
         ],
         'Archmage': [
-            { id: 22, level: 8 }, // Meteor (Stronger)
-            { id: 23, level: 10 } // Chain Lightning
+            { id: 22, level: 15 }, // Meteor (Stronger)
+            { id: 23, level: 20 } // Chain Lightning
         ],
         'Warrior': [
             { id: 0, level: 1 }, // Basic Slash
-            { id: 7, level: 3 }, // Thunder Clap
-            { id: 4, level: 5 }  // Whirlwind
+            { id: 7, level: 5 }, // Thunder Clap
+            { id: 4, level: 10 }  // Whirlwind
         ],
         'Berserker': [
-            { id: 15, level: 8 }, // Blood Explosion
-            { id: 30, level: 10 } // Leap Slam (Replaces Whirlwind Slash)
+            { id: 15, level: 15 }, // Blood Explosion
+            { id: 30, level: 20 } // Leap Slam (Replaces Whirlwind Slash)
         ],
         'Paladin': [
-            { id: 9, level: 8 }, // Recovery
-            { id: 31, level: 10 } // Genesis
+            { id: 9, level: 15 }, // Recovery
+            { id: 31, level: 20 } // Genesis
         ],
         'Archer': [
             { id: 1, level: 1 }, // Bow Shot
-            { id: 5, level: 3 },  // Multi-Shot
-            { id: 3, level: 5 } // Cone Breath
+            { id: 5, level: 5 },  // Multi-Shot
+            { id: 3, level: 10 } // Cone Breath
         ],
         'Sniper': [
-            { id: 50, level: 8 }, // Headshot
-            { id: 52, level: 10 } // Rapid Fire
+            { id: 50, level: 15 }, // Headshot
+            { id: 52, level: 20 } // Rapid Fire
         ],
         'Hunter': [
-            { id: 51, level: 8 }, // Summon Bear
-            { id: 54, level: 10 } // Strafing Run (Nansa)
+            { id: 51, level: 15 }, // Summon Bear
+            { id: 54, level: 20 } // Strafing Run (Nansa)
         ],
         'Rogue': [
             { id: 0, level: 1 },
-            { id: 1, level: 3 }, // Knife Throw (using bow shot for now)
-            { id: 11, level: 5 } // Blade Dance (Base)
+            { id: 1, level: 5 }, // Knife Throw (using bow shot for now)
+            { id: 11, level: 10 } // Blade Dance (Base)
         ],
         'Assassin': [
-            { id: 10, level: 8 }, // Shadow Step
-            { id: 40, level: 10 } // Execute
+            { id: 10, level: 15 }, // Shadow Step
+            { id: 40, level: 20 } // Execute
         ],
         'Duelist': [
-            { id: 11, level: 8 }, // Blade Dance
-            { id: 41, level: 10 } // Evasion
+            { id: 11, level: 15 }, // Blade Dance
+            { id: 41, level: 20 } // Evasion
         ],
         'Adventurer': [
             { id: 0, level: 1 } // Basic Slash

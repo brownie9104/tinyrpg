@@ -71,17 +71,45 @@
                             context.scene.exitDungeon();
                         }
 
-                        const town = context.scene ? context.scene.map.townCenter : context.map.townCenter;
+                        // Determine Target Town
+                        let town = null;
+                        const currentMap = context.scene ? context.scene.map : context.map;
+
+                        // If savedMap existed (was in dungeon), context.scene.map is now the World Map (because of exitDungeon above? wait, exitDungeon sets this.map = savedMap)
+                        // But wait, allow exitDungeon to finish first?
+                        // exitDungeon executes synchronously. So context.scene.map IS the world map now.
+                        // We should re-fetch map from scene just in case
+
+                        const actualMap = context.scene ? context.scene.map : context.map;
+
+                        if (item.targetTownId) {
+                            if (actualMap.towns && actualMap.towns[item.targetTownId]) {
+                                town = actualMap.towns[item.targetTownId];
+                            } else {
+                                console.warn(`Target town ${item.targetTownId} not found.`);
+                            }
+                        }
+
+                        // Fallback to townCenter if no ID or not found
+                        if (!town) {
+                            town = actualMap.townCenter;
+                        }
+
                         if (town) {
                             player.x = town.x;
                             player.y = town.y;
                             if (window.Game && window.Game.sceneManager && window.Game.sceneManager.currentScene) {
-                                window.Game.sceneManager.currentScene.log("마을로 이동했습니다.");
+                                const townName = town.name || "마을";
+                                window.Game.sceneManager.currentScene.log(`${townName}(으)로 이동했습니다.`);
                                 if (window.Game.sceneManager.currentScene.vfx) {
                                     window.Game.sceneManager.currentScene.vfx.playEffect('levelup', player.x, player.y);
                                 }
                             }
                             return true;
+                        } else {
+                            if (window.Game && window.Game.sceneManager && window.Game.sceneManager.currentScene) {
+                                window.Game.sceneManager.currentScene.log("이동할 마을을 찾을 수 없습니다.");
+                            }
                         }
                     }
                 }

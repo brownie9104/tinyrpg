@@ -18,6 +18,18 @@
         SlimeGel: { id: 'slime_gel', name: "슬라임 젤", type: 'consumable', value: 40, effect: 'heal', power: 10, desc: "끈적거리는 체력 보충제." },
         SlimeMucus: { id: 'slime_mucus', name: "오염된 점액", type: 'misc', value: 20, desc: "슬라임에게서 얻은 끈적한 액체." },
         SlimeShoes: { id: 'shoes_slime', name: "슬라임의 신발", type: 'equipment', slot: 'shoes', value: 150, def: 2, desc: "말랑말랑해서 발이 편합니다." },
-        RecallScroll: { id: 'scroll_recall', name: "귀환서", type: 'consumable', value: 30, effect: 'teleport_town', power: 0, desc: "마을로 즉시 이동합니다." }
+        RecallScroll: { id: 'scroll_recall', name: "귀환서 (시작의 마을)", type: 'consumable', value: 30, effect: 'teleport_town', power: 0, targetTownId: 'BeginnerTown', desc: "시작의 마을로 즉시 이동합니다." },
+        Scroll_BeginnerTown: { id: 'scroll_beginner', name: "귀환서 (시작의 마을)", type: 'consumable', value: 30, effect: 'teleport_town', power: 0, targetTownId: 'BeginnerTown', desc: "시작의 마을로 이동합니다." },
+        Scroll_DesertOutpost: { id: 'scroll_desert', name: "귀환서 (사막 전초기지)", type: 'consumable', value: 100, effect: 'teleport_town', power: 0, targetTownId: 'DesertOutpost', desc: "사막 전초기지로 이동합니다." },
+        Scroll_SnowVillage: { id: 'scroll_snow', name: "귀환서 (설원 마을)", type: 'consumable', value: 200, effect: 'teleport_town', power: 0, targetTownId: 'SnowVillage', desc: "설원 마을로 이동합니다." },
+
+        IronSword: { id: 'sword_iron', name: "강철 검", type: 'weapon', slot: 'weapon', value: 500, atk: 15, desc: "날카롭고 튼튼한 검입니다." },
+        MithrilSword: { id: 'sword_mithril', name: "미스릴 검", type: 'weapon', slot: 'weapon', value: 2000, atk: 35, desc: "신비한 광물로 만든 검입니다." },
+        IronArmor: { id: 'armor_iron', name: "강철 갑옷", type: 'equipment', slot: 'armor', value: 800, def: 20, desc: "무겁지만 튼튼합니다." },
+        MithrilArmor: { id: 'armor_mithril', name: "미스릴 갑옷", type: 'equipment', slot: 'armor', value: 3000, def: 50, desc: "가볍고 매우 튼튼합니다." },
+
+        // Boss Drops
+        SlimeRing: { id: 'ring_slime', name: "킹 슬라임의 반지", type: 'equipment', slot: 'ring', value: 1000, def: 2, str: 3, desc: "말랑말랑한 기운이 담긴 반지입니다." },
+        RatDagger: { id: 'dagger_rat', name: "쥐들의 왕 단검", type: 'weapon', slot: 'weapon', value: 1200, atk: 18, dex: 10, desc: "독이 발려있는 듯한 날카로운 단검입니다." }
     };
 })();

@@ -1,6 +1,7 @@
 (function () {
     class NPC {
-        constructor(x, y, name, type, dialogs, config = {}) {
+        constructor(id, x, y, name, type, dialogs, config = {}) {
+            this.id = id;
             this.x = x;
             this.y = y;
             this.name = name;
@@ -29,6 +30,9 @@
             const palette = ['#e44', '#4e4', '#44e', '#ee4', '#e4e', '#4ee', '#f88', '#8f8', '#88f'];
             const randomColor = palette[Math.floor(Math.random() * palette.length)];
 
+            this.char = '?'; // Default
+            this.color = '#fff';
+
             switch (this.type) {
                 case 'villager':
                     this.char = 'V';
@@ -39,20 +43,28 @@
                     this.color = this.config.color || '#ea4'; // Gold fixed for merchant? Or random? Let's use Gold.
                     break;
                 case 'quest':
-                    this.char = 'K';
-                    this.color = this.config.color || '#f4e'; // Pink/Purple default, or random?
-                    // User requested specific colors for specific NPCs potentially, but random for generic.
-                    // For Quest NPCs, let's stick to distinct colors or config.
+                    this.char = '!'; // Changed from 'K' to '!' for better visibility as Quest NPC
+                    this.color = this.config.color || '#f4e';
+                    // ... check config
                     if (!this.config.color) this.color = randomColor;
                     break;
                 case 'instructor':
                     this.char = 'B';
                     this.color = '#ee5';
                     break;
+                case 'healer': // Added Healer case
+                    this.char = 'H';
+                    this.color = '#f8f';
+                    break;
+                case 'mainStory':
+                    this.char = 'Y';
+                    this.color = '#ffcc00'; // Gold/Yellow
+                    break;
                 default:
                     this.char = '@';
                     this.color = this.config.color || '#ccc';
             }
+            if (!this.char) this.char = '?';
         }
 
         interact(player, scene) {
@@ -67,9 +79,55 @@
                 this.handleQuest(player, scene);
             } else if (this.type === 'instructor') {
                 this.handleInstructor(player, scene);
+            } else if (this.type === 'mainStory') {
+                const step = window.MugRPG.StorySystem ? window.MugRPG.StorySystem.getCurrentStep(player) : null;
+
+                // 1. Try to Trigger Story Dialogue directly here (Backup for GameScene logic)
+                if (step && step.trigger === 'talk_npc' && step.target === (this.id || this.type)) {
+                    if (step.startDialogue && step.startDialogue.length > 0) {
+                        scene.showDialogueSequence(step.startDialogue, () => {
+                            window.MugRPG.StorySystem.checkProgress(player, { type: 'talk_npc', target: this.id || this.type });
+                        });
+                        return;
+                    }
+                }
+
+                // 2. Fallback / Status Info
+                let msg = "...";
+                if (step) {
+                    msg = `현재 목표: ${step.description}`;
+
+
+                    if (step.trigger === 'kill_monster') {
+                        msg += ` (진행도: ${player.storyProgress || 0}/${step.count})`;
+                    }
+                }
+
+                scene.showDialogue(`${this.name}: "${msg}"`, [
+                    { label: "알겠습니다", action: () => scene.closeDialogue() }
+                ]);
+            } else if (this.type === 'healer') {
+                this.handleHealer(player, scene);
             } else {
                 this.handleVillager(player, scene);
             }
+        }
+
+        handleHealer(player, scene) {
+            scene.showDialogue(`${this.name}: "치료가 필요하신가요? (HP/MP 완전 회복)"`, [
+                {
+                    label: "치료해주세요",
+                    action: () => {
+                        player.stats.hp = player.stats.maxHp;
+                        player.stats.mp = player.stats.maxMp;
+                        if (scene.vfx) scene.vfx.playEffect('heal', player.x, player.y);
+                        scene.log("체력과 마력이 모두 회복되었습니다.");
+                        scene.updateSidebarUI();
+                        scene.closeDialogue();
+                    }
+                },
+                { label: "괜찮습니다", action: () => scene.closeDialogue() }
+            ]);
         }
 
         handleVillager(player, scene) {
@@ -79,18 +137,56 @@
         }
 
         handleMerchant(player, scene) {
-            // Define Shop Items if not already defined (or refreshed)
+            // Determine Shop Items based on Town
             if (!this.shopItems) {
-                const items = [
-                    window.MugRPG.Data.Items.Potion,
-                    window.MugRPG.Data.Items.RecallScroll,
-                    window.MugRPG.Data.Items.WoodenSword,
-                    window.MugRPG.Data.Items.Sword,
-                    window.MugRPG.Data.Items.Shield,
-                    window.MugRPG.Data.Items.LeatherArmor,
-                    window.MugRPG.Data.Items.ManaRing
-                ];
-                this.shopItems = items.filter(i => i);
+                let shopTypes = ['general_store', 'weapon_store']; // Default
+
+                // Find current town
+                if (scene && scene.map && scene.map.towns) {
+                    // Find town this NPC is in (simple distance check or if we stored townId on NPC)
+                    // We can check which town is closest
+                    let closestTown = null;
+                    let minD = 9999;
+                    for (let tid in scene.map.towns) {
+                        const t = scene.map.towns[tid];
+                        const d = Math.sqrt((this.x - t.x) ** 2 + (this.y - t.y) ** 2);
+                        if (d < t.radius + 5) {
+                            if (d < minD) {
+                                minD = d;
+                                closestTown = window.MugRPG.Data.Towns[tid];
+                            }
+                        }
+                    }
+                    if (closestTown && closestTown.shops) {
+                        shopTypes = closestTown.shops;
+                    }
+                }
+
+                // Collect unique items from shop types
+                const itemsSet = new Set();
+                shopTypes.forEach(type => {
+                    const shopList = window.MugRPG.Data.ShopLists ? window.MugRPG.Data.ShopLists[type] : null;
+                    if (shopList) {
+                        shopList.forEach(id => itemsSet.add(id));
+                    }
+                    // Fallback for defaults if ShopLists not defined (temporary compatibility)
+                    if (!window.MugRPG.Data.ShopLists) {
+                        if (type === 'general_store') {
+                            itemsSet.add('Potion'); itemsSet.add('RecallScroll');
+                        }
+                        if (type === 'weapon_store') {
+                            itemsSet.add('WoodenSword'); itemsSet.add('Sword'); itemsSet.add('Shield'); itemsSet.add('LeatherArmor');
+                        }
+                    }
+                });
+
+                // Convert IDs to Item Objects
+                this.shopItems = Array.from(itemsSet).map(id => window.MugRPG.Data.Items[id]).filter(i => i);
+
+                // Fallback if empty (shouldn't happen if setup correct)
+                if (this.shopItems.length === 0) {
+                    this.shopItems = [window.MugRPG.Data.Items.Potion];
+                }
             }
 
             // Open New UI
@@ -244,8 +340,8 @@
         }
 
         handleInstructor(player, scene) {
-            // Check Eligibility: Level 5+, No Subclass
-            if (player.level >= 5 && !player.subclass) {
+            // Check Eligibility: Level 10+, No Subclass
+            if (player.level >= 10 && !player.subclass) {
                 scene.showDialogue(`${this.name}: "자네는 강해졌군. 이제 운명을 선택할 시간일세."`, [
                     {
                         label: "준비되었습니다.",
@@ -261,7 +357,7 @@
                     { label: "명심하겠습니다.", action: () => scene.closeDialogue() }
                 ]);
             } else {
-                scene.showDialogue(`${this.name}: "더 강해져서 돌아오게나 (레벨 5)."`, [
+                scene.showDialogue(`${this.name}: "더 강해져서 돌아오게나 (레벨 10)."`, [
                     { label: "알겠습니다.", action: () => scene.closeDialogue() }
                 ]);
             }
