@@ -16,25 +16,31 @@
         }
 
         handleInput(event) {
+            const isTestMode = window.MugRPG.Settings ? window.MugRPG.Settings.TestMode : false;
+            const max = isTestMode ? 3 : 2; // 0: New, 1: Continue, (2: Test if isTestMode)
+
             if (event.key === "ArrowUp") {
                 this.menuSelection--;
-                if (this.menuSelection < 0) this.menuSelection = this.hasSave ? 1 : 0;
+                if (this.menuSelection < 0) this.menuSelection = max - 1;
                 this.updateMenuVisuals();
             } else if (event.key === "ArrowDown") {
                 this.menuSelection++;
-                const max = this.hasSave ? 2 : 1;
                 if (this.menuSelection >= max) this.menuSelection = 0;
                 this.updateMenuVisuals();
             } else if (event.key === "Enter" || event.key === " ") {
                 if (this.menuSelection === 0) {
                     this.startGame();
-                } else if (this.menuSelection === 1 && this.hasSave) {
-                    this.loadGame();
+                } else if (this.menuSelection === 1) {
+                    if (this.hasSave) this.loadGame();
+                } else if (this.menuSelection === 2 && isTestMode) {
+                    this.runTestMode();
                 }
             } else if (event.key === "l" || event.key === "L") {
                 if (this.hasSave) {
                     this.loadGame();
                 }
+            } else if ((event.key === "t" || event.key === "T") && isTestMode) {
+                this.runTestMode();
             }
         }
 
@@ -75,12 +81,20 @@
             const loadClass = this.hasSave ? '' : 'disabled';
             const loadStyle = this.hasSave ? 'cursor: pointer;' : 'cursor: not-allowed; opacity: 0.5;';
 
+            const isTestMode = window.MugRPG.Settings ? window.MugRPG.Settings.TestMode : false;
+
+            let testOption = "";
+            if (isTestMode) {
+                testOption = `<div class="menu-option" onclick="window.Game.sceneManager.currentScene.menuSelection=2; window.Game.sceneManager.currentScene.runTestMode()">테스트 모드 (T)</div>`;
+            }
+
             uiLayer.innerHTML = `
                 <div class="scene-container main-menu">
                     <h1 class="game-title">TinyRPG</h1>
                     <div class="menu-options">
                         <div class="menu-option active" onclick="window.Game.sceneManager.currentScene.menuSelection=0; window.Game.sceneManager.currentScene.startGame()">새 게임 (Enter)</div>
                         <div class="menu-option ${loadClass}" style="${loadStyle}" onclick="if(!this.classList.contains('disabled')){ window.Game.sceneManager.currentScene.menuSelection=1; window.Game.sceneManager.currentScene.loadGame(); }">이어하기 (L)</div>
+                        ${testOption}
                     </div>
                 </div>
             `;
@@ -90,6 +104,13 @@
 
         startGame() {
             this.sceneManager.changeScene(new window.MugRPG.RaceSelectionScene(this.sceneManager));
+        }
+
+        runTestMode() {
+            console.log("Starting Test Mode...");
+            const gameScene = new window.MugRPG.GameScene(this.sceneManager);
+            gameScene.isTestMode = true;
+            this.sceneManager.changeScene(gameScene);
         }
     }
 

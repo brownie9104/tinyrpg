@@ -35,6 +35,11 @@
             // Inventory State
             this.inventoryTab = 'bag'; // 'equip' or 'bag'
             this.inventorySelection = 0;
+
+            // Auto Hunt State
+            this.isAutoHunting = false;
+            this.autoHuntStartPos = null;
+            this.autoHuntTimer = 0;
         }
 
         enter() {
@@ -201,6 +206,18 @@
             if (key === 'j') { this.toggleQuestLog(); return; }
             if (key === 'k') { this.toggleSkillUI(); return; }
             if (key === 'u') { this.toggleStatsUI(); return; }
+            if (key === 'm') {
+                this.isAutoHunting = !this.isAutoHunting;
+                if (this.isAutoHunting) {
+                    this.autoHuntStartPos = { x: this.player.x, y: this.player.y };
+                    this.log("자동 사냥을 시작합니다.");
+                } else {
+                    this.autoHuntStartPos = null;
+                    this.log("자동 사냥을 종료합니다.");
+                }
+                this.updateSidebarUI();
+                return;
+            }
 
             if (this.isSkillUIOpen) {
                 this.handleSkillUIInput(event);
@@ -1168,6 +1185,7 @@
             }
 
             if (this.processAutoMove) this.processAutoMove(dt);
+            if (this.isAutoHunting) this.processAutoHunt(dt);
 
             // Update Monsters
             this.map.monsters.forEach(monster => {
@@ -1441,7 +1459,12 @@
                 </div>
                 <div style="margin-top:10px; background:#222; padding:5px; border:1px solid #444; text-align:center; cursor:pointer;" onclick="window.Game.sceneManager.currentScene.saveGame(); window.Game.sceneManager.currentScene.log('Game Saved!');">저장 [C]</div>
                 <div style="margin-top:5px; background:#222; padding:5px; border:1px solid #444; text-align:center; cursor:pointer;" onclick="window.Game.sceneManager.currentScene.toggleDungeonList()">던전 [H]</div>
-                <div style="margin-top:10px; border-bottom:1px solid #666; font-size:1em; color:#ddd; padding-bottom:2px;">Skills</div>
+                
+                <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+                   <span style="font-size:1em; color:#ddd; padding-bottom:2px;">Skills</span>
+                   <div id="sb-auto-hunt" style="font-size:0.9em; font-weight:bold; color:#666;">M : Auto [OFF]</div>
+                </div>
+                <div style="border-bottom:1px solid #666; margin-bottom:5px;"></div>
                 <div id="sb-skill-list" style="display:flex; flex-direction:column; gap:5px; margin-top:5px;"></div>
             `;
             uiLayer.appendChild(sidebar);
@@ -1513,6 +1536,18 @@
             setEquip("sb-eq-ring", eq.ring);
             setEquip("sb-eq-shoes", eq.shoes);
 
+            // Auto Hunt Status
+            const autoEl = document.getElementById("sb-auto-hunt");
+            if (autoEl) {
+                if (this.isAutoHunting) {
+                    autoEl.innerText = "M : Auto [ON]";
+                    autoEl.style.color = "#4f4";
+                } else {
+                    autoEl.innerText = "M : Auto [OFF]";
+                    autoEl.style.color = "#666";
+                }
+            }
+
             // Skills
             if (this.ui.skillList) {
                 const slots = ['Q', 'W', 'E', 'R'];
@@ -1560,6 +1595,11 @@
             let seed = null;
             if (this.initData && this.initData.seed !== undefined) {
                 seed = this.initData.seed;
+            }
+
+            if (this.isTestMode || (window.MugRPG.Settings && window.MugRPG.Settings.TestMode)) {
+                this.initTestMode();
+                return;
             }
 
             this.map = new window.MugRPG.GameMap(200, 200, seed);
@@ -1614,6 +1654,77 @@
                     });
                 }
             }
+        }
+
+        initTestMode() {
+            this.display.clear(); // Clear initial display just in case
+
+            // 1. Map Setup (50x50 Grass)
+            this.map = new window.MugRPG.GameMap(50, 50);
+
+            // Clear map to simple grass
+            // Clear map to simple grass
+            const grass = window.MugRPG.Data.MapTiles.Grass || { char: '.', color: '#2a2', blocked: false };
+            const wall = window.MugRPG.Data.MapTiles.Wall || { char: '#', color: '#888', blocked: true };
+
+            this.map.tiles = new Array(50 * 50).fill(null);
+            for (let y = 0; y < 50; y++) {
+                for (let x = 0; x < 50; x++) {
+                    const idx = y * 50 + x;
+                    if (x === 0 || x === 49 || y === 0 || y === 49) {
+                        this.map.tiles[idx] = wall;
+                    } else {
+                        this.map.tiles[idx] = grass;
+                    }
+                }
+            }
+            this.map.explored = new Array(50).fill(0).map(() => new Array(50).fill(true)); // Reveal all
+
+            // Reset entities
+            this.map.monsters = [];
+            this.map.npcs = [];
+            this.map.items = [];
+
+            // 2. Player Setup
+            this.player = new window.MugRPG.Player(25, 25, "Tester", "Warrior");
+            this.player.level = 99;
+            this.player.stats.maxHp = 9999;
+            this.player.stats.hp = 9999;
+            this.player.stats.maxMp = 9999;
+            this.player.stats.mp = 9999;
+            this.player.stats.str = 999;
+            this.player.stats.dex = 999;
+            this.player.stats.wis = 999;
+
+            // Unlock All Skills
+            if (window.MugRPG.Data.Skills) {
+                Object.keys(window.MugRPG.Data.Skills).forEach(key => {
+                    const skill = window.MugRPG.Data.Skills[key];
+                    if (skill && !skill.isMonster) {
+                        this.player.learnedSkills.add(parseInt(key));
+                    }
+                });
+            }
+
+            // Auto-equip test skills
+            this.player.skills[0] = 0; // Sword
+            this.player.skills[1] = 2; // Fireball
+            this.player.skills[2] = 20; // Skeleton
+            this.player.skills[3] = 40; // Execute
+
+            // 3. Spawn Scarecrows
+            // Single Scarecrow
+            const s1 = new window.MugRPG.Monster(15, 25, 'Scarecrow');
+            this.map.addMonster(s1);
+
+            // Two Scarecrows (Interval 5)
+            // Center roughly at 35, 25
+            const s2 = new window.MugRPG.Monster(35, 22, 'Scarecrow');
+            const s3 = new window.MugRPG.Monster(35, 27, 'Scarecrow'); // 5 tiles apart vertically
+            this.map.addMonster(s2);
+            this.map.addMonster(s3);
+
+            this.log("테스트 모드 시작. 모든 스킬이 잠금 해제되었습니다.");
         }
 
         updateDisplay() {
@@ -1687,7 +1798,8 @@
                 this.player.lastKilledMonster = monster.name;
             }
 
-            const exp = monster.maxHp * 2;
+            const expMult = window.MugRPG.Settings ? window.MugRPG.Settings.ExpMultiplier : 1.0;
+            const exp = Math.floor(monster.maxHp * 2 * expMult);
             const gold = Math.floor(monster.maxHp * 0.5) + 10;
 
             this.player.gainExp(exp);
@@ -1745,71 +1857,110 @@
             }
         }
 
+        getAvailableSkills() {
+            if (!this.player) return [];
+            let allSkills = [];
+
+            if (this.isTestMode) {
+                allSkills = Object.entries(window.MugRPG.Data.Skills)
+                    .filter(([id, s]) => !s.isMonster)
+                    .map(([id, s]) => ({ ...s, id: parseInt(id) }))
+                    .sort((a, b) => a.id - b.id);
+            } else {
+                const classSkills = window.MugRPG.Data.ClassSkills[this.player.class] || [];
+                allSkills = classSkills.map(s => {
+                    const data = window.MugRPG.Data.Skills[s.id];
+                    return { ...data, id: s.id, level: s.level };
+                });
+
+                if (this.player.subclass) {
+                    const subSkills = window.MugRPG.Data.ClassSkills[this.player.subclass] || [];
+                    const mappedSub = subSkills.map(s => {
+                        const data = window.MugRPG.Data.Skills[s.id];
+                        return { ...data, id: s.id, level: s.level };
+                    });
+                    allSkills = [...allSkills, ...mappedSub];
+                }
+            }
+            return allSkills;
+        }
+
         renderSkillModal() {
             const content = document.getElementById("skill-modal-content");
-            if (!content) return;
+            if (!content || !this.player) return;
 
-            let allSkills = [...(window.MugRPG.Data.ClassSkills[this.player.class] || [])];
+            const allSkills = this.getAvailableSkills();
+
             let title = `${this.player.class}`;
-
-            if (this.player.subclass) {
-                const subSkills = window.MugRPG.Data.ClassSkills[this.player.subclass] || [];
-                allSkills = [...allSkills, ...subSkills];
-                title += ` / ${this.player.subclass}`;
-            }
+            if (this.player.subclass) title += ` / ${this.player.subclass}`;
 
             let html = `<h2 style="border-bottom:1px solid #555; padding-bottom:10px;">Skill Management (${title})</h2>`;
-            html += `<div style="display:flex; height:80%; gap:20px; marginTop:20px;">`;
+            html += `<div style="display:flex; height:80%; gap:20px; margin-top:20px;">`;
 
             // Left: List
-            html += `<div style="flex:1; border-right:1px solid #444; padding-right:10px;">`;
+            html += `<div style="flex:1; border-right:1px solid #444; padding-right:10px; overflow-y:auto;">`;
             html += `<ul style="list-style:none; padding:0;">`;
 
-            allSkills.forEach((s, i) => {
-                const skill = window.MugRPG.SkillSystem.getSkill(s.id);
-                const isUnlocked = this.player.level >= s.level;
-                const isSelected = i === this.skillUISelection;
-                const isLearned = this.player.learnedSkills.has(s.id);
+            allSkills.forEach((skillDef, index) => {
+                const isSelected = index === this.skillUISelection;
+                const isLearned = this.player.learnedSkills.has(skillDef.id);
+                // assignedIndex check might fail if player.skills has nulls? No, indexOf works.
+                const assignedIndex = this.player.skills.indexOf(skillDef.id);
+                const assignedKey = assignedIndex !== -1 ? ['Q', 'W', 'E', 'R'][assignedIndex] : null;
 
-                let color = isLearned ? '#afa' : (isUnlocked ? '#ff0' : '#666');
-                let bg = isSelected ? 'rgba(255,255,255,0.1)' : 'transparent';
-                let border = isSelected ? '1px solid #777' : '1px solid transparent';
-                let status = isLearned ? "Learned" : (isUnlocked ? "Available" : `Locked (Lv.${s.level})`);
+                const bg = isSelected ? '#333' : 'transparent';
+                const border = isSelected ? '1px solid #ea4' : '1px solid transparent';
+                const color = isLearned ? '#fff' : '#666';
 
-                html += `<li style="padding:5px; background:${bg}; border:${border}; color:${color}; margin-bottom:5px;">
-                            ${skill.name} <span style="font-size:0.8em; color:#888;">- ${status}</span>
-                         </li>`;
+                // Add ID for scrolling
+                const itemId = `skill-item-${index}`;
+
+                html += `
+                    <li id="${itemId}" style="background:${bg}; border:${border}; padding:5px; margin-bottom:5px; color:${color}; opacity:${isLearned ? 1 : 0.7}; cursor:pointer;" onclick="window.Game.sceneManager.currentScene.skillUISelection=${index}; window.Game.sceneManager.currentScene.renderSkillModal();">
+                        <div style="display:flex; justify-content:space-between;">
+                            <span style="font-weight:bold;">${isSelected ? '▶ ' : ''}${skillDef.name}</span>
+                            ${assignedKey ? `<span style="color:#ee5; font-weight:bold;">[${assignedKey}]</span>` : ''}
+                        </div>
+                    </li>
+                `;
             });
             html += `</ul></div>`;
 
-            // Right: Detail & Assignment
-            const selectedDef = allSkills[this.skillUISelection];
-            if (selectedDef) {
-                const skill = window.MugRPG.SkillSystem.getSkill(selectedDef.id);
-                // ... rest of detail view needs no change if variables match ...
-                const isLearned = this.player.learnedSkills.has(selectedDef.id);
-                const assignedSlot = this.player.skills.indexOf(selectedDef.id);
-                const assignedKey = assignedSlot !== -1 ? ['Q', 'W', 'E', 'R'][assignedSlot] : "None";
+            // Right: Detail
+            const selectedSkill = allSkills[this.skillUISelection];
+            html += `<div style="flex:1; padding-left:10px;">`;
+            if (selectedSkill) {
+                const isLearned = this.player.learnedSkills.has(selectedSkill.id);
+                const assignedIndex = this.player.skills.indexOf(selectedSkill.id);
+                const assignedKey = assignedIndex !== -1 ? ['Q', 'W', 'E', 'R'][assignedIndex] : 'None';
 
-                html += `<div style="flex:1; padding-left:10px;">
-                            <h3 style="color:#eeb;">${skill.name}</h3>
-                            <p>Type: ${skill.type}</p>
-                            <p>Damage: ${skill.damage}</p>
-                            <p>Cooldown: ${(skill.cooldown / 1000).toFixed(1)}s</p>
-                            <hr style="border:0; border-top:1px solid #444; margin:10px 0;">
-                            <p>Status: ${isLearned ? "<span style='color:#afa'>Learned</span>" : "<span style='color:#faa'>Not Learned</span>"}</p>
-                            <p>Current Hotkey: <span style="color:#fff; font-weight:bold;">${assignedKey}</span></p>
-                            <div style="margin-top:20px; padding:10px; background:#222; border:1px solid #444; font-size:0.9em; color:#ccc;">
-                                Press <b style="color:#fff">[Q, W, E, R]</b> to assign to hotkey.<br>
-                                Use usage keys to cast.<br>
-                            </div>
-                          </div>`;
+                html += `
+                    <h3 style="color:#ea4;">${selectedSkill.name}</h3>
+                    <p style="color:#ccc; font-size:0.9em;">Type: ${selectedSkill.type}</p>
+                    <p>Damage: <span style="color:#f88;">${selectedSkill.damage}</span></p>
+                    <p>Cooldown: <span style="color:#8ff;">${selectedSkill.cooldown / 1000}s</span></p>
+                    <hr style="border:0; border-top:1px solid #444; margin:10px 0;">
+                    <p>Status: ${isLearned ? "<span style='color:#afa'>Learned</span>" : "<span style='color:#faa'>Not Learned</span>"}</p>
+                    <p>Current Hotkey: <span style="color:#fff; font-weight:bold;">${assignedKey}</span></p>
+                    <div style="margin-top:20px; padding:10px; background:#222; border:1px solid #444; font-size:0.9em; color:#ccc;">
+                        Press <b style="color:#fff">[Q, W, E, R]</b> to assign.<br>
+                        Click list or use Arrows to select.
+                    </div>
+                `;
             }
+            html += `</div></div>`; // Close Flex and Right
 
-            html += `</div>`;
             html += `<div style="margin-top:auto; padding-top:10px; border-top:1px solid #444;">Press [K] or [ESC] to close.</div>`;
 
             content.innerHTML = html;
+
+            // Scroll into view logic
+            setTimeout(() => {
+                const selectedEl = document.getElementById(`skill-item-${this.skillUISelection}`);
+                if (selectedEl) {
+                    selectedEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+                }
+            }, 0);
         }
 
         handleSkillUIInput(event) {
@@ -1818,11 +1969,8 @@
                 return;
             }
 
-            let allSkills = [...(window.MugRPG.Data.ClassSkills[this.player.class] || [])];
-            if (this.player.subclass) {
-                const subSkills = window.MugRPG.Data.ClassSkills[this.player.subclass] || [];
-                allSkills = [...allSkills, ...subSkills];
-            }
+            const allSkills = this.getAvailableSkills();
+
 
             if (event.key === 'ArrowUp') {
                 this.skillUISelection--;
@@ -1838,7 +1986,7 @@
             const lowerKey = event.key.toLowerCase();
             if (keyMap[lowerKey] !== undefined) {
                 const skillDef = allSkills[this.skillUISelection];
-                if (skillDef && this.player.level >= skillDef.level) {
+                if (skillDef && (this.player.learnedSkills.has(skillDef.id) || this.player.level >= (skillDef.level || 0))) {
                     const existingIndex = this.player.skills.indexOf(skillDef.id);
                     if (existingIndex !== -1 && existingIndex !== keyMap[lowerKey]) {
                         this.player.skills[existingIndex] = null;
@@ -2229,6 +2377,114 @@
                 }
             }
             console.log(`[GameLog] ${text}`);
+        }
+
+        checkLineOfSight(x1, y1, x2, y2) {
+            // Bresenham's Line Algorithm
+            const dx = Math.abs(x2 - x1);
+            const dy = Math.abs(y2 - y1);
+            const sx = (x1 < x2) ? 1 : -1;
+            const sy = (y1 < y2) ? 1 : -1;
+            let err = dx - dy;
+
+            let cx = x1;
+            let cy = y1;
+
+            while (true) {
+                if (cx === x2 && cy === y2) break; // Reached target
+
+                // Check wall
+                if (cx !== x1 || cy !== y1) {
+                    const tile = this.map.getTile(cx, cy);
+                    if (tile && tile.isWall) return false;
+                }
+
+                if ((cx === x2 && cy === y2)) break;
+
+                const e2 = 2 * err;
+                if (e2 > -dy) { err -= dy; cx += sx; }
+                if (e2 < dx) { err += dx; cy += sy; }
+            }
+            return true;
+        }
+
+        processAutoHunt(dt) {
+            this.autoHuntTimer = (this.autoHuntTimer || 0) + dt;
+            if (this.autoHuntTimer < 250) return; // Tick every 250ms
+            this.autoHuntTimer = 0;
+
+            if (!this.autoHuntStartPos || !this.player) return;
+
+            // Find valid target within 15 tiles of Start Position
+            const targets = this.map.monsters.filter(m => {
+                if (m.isDead) return false;
+                const distFromStart = Math.abs(m.x - this.autoHuntStartPos.x) + Math.abs(m.y - this.autoHuntStartPos.y);
+                return distFromStart <= 15;
+            }).sort((a, b) => {
+                const da = Math.abs(a.x - this.player.x) + Math.abs(a.y - this.player.y);
+                const db = Math.abs(b.x - this.player.x) + Math.abs(b.y - this.player.y);
+                return da - db;
+            });
+
+            if (targets.length === 0) return;
+
+            const target = targets[0];
+            const dist = Math.abs(this.player.x - target.x) + Math.abs(this.player.y - target.y);
+
+            let skillUsed = false;
+            const slotIndices = [3, 2, 1, 0];
+
+            for (const idx of slotIndices) {
+                const skillId = this.player.skills[idx];
+                if (skillId === null || skillId === undefined) continue;
+
+                const skill = window.MugRPG.SkillSystem.getSkill(skillId);
+                if (!skill) continue;
+
+                const readyAt = this.player.cooldowns[skillId] || 0;
+                if (Date.now() < readyAt) continue;
+
+                // Range & LoS Check
+                let range = 1;
+                let needsLoS = false;
+                if (skill.type.includes('projectile')) { range = 8; needsLoS = true; }
+                if (skill.type.includes('area')) { range = 5; }
+                if (skill.type === 'teleport-attack') { range = 6; needsLoS = true; }
+
+                if (dist <= range) {
+                    if (needsLoS) {
+                        const hasLos = this.checkLineOfSight(this.player.x, this.player.y, target.x, target.y);
+                        if (!hasLos) continue; // Blocked, try next skill or move
+                    }
+
+                    // Face Target
+                    const dx = target.x - this.player.x;
+                    const dy = target.y - this.player.y;
+                    if (dx !== 0) this.player.facing = { x: Math.sign(dx), y: 0 };
+                    else if (dy !== 0) this.player.facing = { x: 0, y: Math.sign(dy) };
+
+                    window.MugRPG.SkillSystem.execute(skillId, this.player, this.map, this);
+                    skillUsed = true;
+                    break;
+                }
+            }
+
+            if (skillUsed) return;
+
+            // Move Logic using Pathfinding
+            if (dist > 1) {
+                const path = window.MugRPG.PathfindingSystem.findPath(this.player.x, this.player.y, target.x, target.y, this.map);
+                if (path && path.length > 0) {
+                    const nextStep = path[0];
+                    const dx = nextStep.x - this.player.x;
+                    const dy = nextStep.y - this.player.y;
+
+                    if (this.player.move(dx, dy, this.map)) {
+                        this.updateDisplay();
+                        this.updateSidebarUI();
+                    }
+                }
+            }
         }
     }
 

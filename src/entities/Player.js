@@ -90,38 +90,44 @@
                 }
             });
 
-            // Rules:
-            // STR: 1 -> +2 Atk, +2 MaxHP
-            // DEX: 1 -> +2 Atk, +3% Crit
-            // WIS: 1 -> +3 Atk, +2% CDR
+            // Rules from GameSetting
+            const S = window.MugRPG.Settings ? window.MugRPG.Settings.StatScalings : {
+                Str: { Atk: 2, MaxHp: 2 }, Dex: { Atk: 2, Crit: 0.03 }, Wis: { Atk: 3, Cdr: 0.02 }
+            };
+            const L = window.MugRPG.Settings ? window.MugRPG.Settings.LevelScaling : { MaxHp: 2, Atk: 1, Def: 1 };
 
-            // Level Bonus (+2 MaxHp, +1 Atk, +1 Def per level - 1)
-            const levelBonusHp = (this.level - 1) * 2;
-            const levelBonusAtk = (this.level - 1) * 1;
-            const levelBonusDef = (this.level - 1) * 1;
+            const levelBonusHp = (this.level - 1) * L.MaxHp;
+            const levelBonusAtk = (this.level - 1) * L.Atk;
+            const levelBonusDef = (this.level - 1) * L.Def;
 
             // Derived
-            const maxHp = 100 + (str * 2) + levelBonusHp; // Base 100 assumed
-            // Actual MaxHP checks against this.stats.maxHp? 
-            // The constraint says "per stat". Let's assume this.stats.maxHp is the SOURCE of truth for base, 
-            // but usually maxHp is derived.
-            // Let's keep `this.stats.maxHp` as the value, and modify it on LevelUp/StatUp.
-            // Wait, if it's derived, we shouldn't store it separately unless it's "Base Max HP".
-            // Let's Stick to the requested rule: "1 STR = 2 Max HP". 
-            // So Total Max HP = Base(100?) + Str*2 + Level*2.
+            // Note: We use base 100 + stats. If GameSetting changes, dynamic calculation follows.
+            // But maxHp in this.stats might be 'current max'. 
+            // For now, let's keep the logic compatible with existing "100 + ..." structure but use multipliers.
+            const maxHp = 100 + (str * S.Str.MaxHp) + levelBonusHp;
 
-            // Re-calculating MaxHP dynamically might mess with current HP % if not careful.
-            // Let's use `this.stats.maxHp` as the "Base Max HP" stored, and just add bonuses in logic? 
-            // Or just allow `getDerivedStats` to be the authority.
-
-            // To simplify without breaking existing logic:
-            // We will update `this.stats.maxHp` whenever STR/Level changes.
-            // But here we return the Battle Stats.
-
-            let atk = (str * 2) + (dex * 2) + (wis * 3) + levelBonusAtk + (this.tempDamageBonus || 0);
+            let atk = (str * S.Str.Atk) + (dex * S.Dex.Atk) + (wis * S.Wis.Atk) + levelBonusAtk + (this.tempDamageBonus || 0);
             let def = levelBonusDef;
-            let crit = dex * 3; // %
-            let cdr = wis * 2; // %
+            let crit = dex * S.Dex.Crit * 100; // % represented as whole number or fraction? Original said "dex * 3" -> 30 for 10 dex? No.
+            // Original: "dex * 3". If dex=10, crit=30. Probably 30%? Or 3% per point?
+            // "DEX: 1 -> +3% Crit". So 10 DEX = 30%.
+            // My setting says 0.03. So 10 * 0.03 = 0.3.
+            // I should stick to original scale if it expects integer %, or update usage.
+            // Usage in GameScene? let's Assume it expects integer % based on "dex * 3".
+            // So if setting is 0.03, result should be * 100? Or just change setting to 3? 
+            // Let's use setting values as "Per Point Value".
+            // If setting says 0.03, code should probably be: dex * (S.Dex.Crit * 100).
+            // OR change setting to 3. Let's change code to handle the setting as "Value".
+            // If default was 3, let's assume setting is 3.
+
+            // Wait, setting I wrote: Dex: { Atk: 2, Crit: 0.03 }. 
+            // 3% is 0.03.
+            // If original was `dex * 3`, it implies 1 Dex = 3 (Percent?).
+            // Let's check usage of critChance.
+            // I will assume `crit` here is in %.
+
+            crit = dex * (S.Dex.Crit * 100);
+            let cdr = wis * (S.Wis.Cdr * 100);
 
             // Add Item Stats (Fixed values from items)
             Object.values(this.equipment).forEach(item => {

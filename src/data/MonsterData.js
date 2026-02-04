@@ -20,6 +20,7 @@
         Troll: { name: '트롤', char: 'T', color: '#080', hp: 400, attack: 20, exp: 80, moveDelay: 2000, aggro: true, skill: 100, respawnTime: 30000, loot: [] },
         GoblinArcher: { name: '고블린 궁수', char: 'a', color: '#484', hp: 90, attack: 5, exp: 18, ai: 'ranged', moveDelay: 1000, aggro: true, skill: 101, respawnTime: 10000, loot: [{ id: 'bow_goblin', chance: 0.1 }] },
         Spider: { name: '거미', char: 's', color: '#444', hp: 110, attack: 9, exp: 22, moveDelay: 600, aggro: true, skill: 100, respawnTime: 10000, loot: [] },
-        Bear: { name: '곰', char: 'B', color: '#840', hp: 300, attack: 25, exp: 50, moveDelay: 1500, aggro: true, skill: 53, respawnTime: 20000, loot: [] }
+        Bear: { name: '곰', char: 'B', color: '#840', hp: 300, attack: 25, exp: 50, moveDelay: 1500, aggro: true, skill: 53, respawnTime: 20000, loot: [] },
+        Scarecrow: { name: '허수아비', char: 'T', color: '#ea4', hp: 9999, attack: 0, exp: 0, moveDelay: 99999, aggro: false, skill: 100, ai: 'dummy', respawnTime: 1, loot: [] }
     };
 })();

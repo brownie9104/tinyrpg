@@ -25,9 +25,9 @@
             this.name = type.name;
             this.char = type.char;
             this.color = type.color;
-            this.hp = type.hp;
-            this.maxHp = type.hp;
-            this.attack = type.attack;
+            this.hp = Math.floor(type.hp * (window.MugRPG.Settings ? window.MugRPG.Settings.MonsterHpMultiplier : 1));
+            this.maxHp = this.hp;
+            this.attack = Math.floor(type.attack * (window.MugRPG.Settings ? window.MugRPG.Settings.MonsterAtkMultiplier : 1));
             this.exp = type.exp;
             this.loot = type.loot || [];
 
@@ -67,6 +67,8 @@
         }
 
         act(map, player, scene) {
+
+
             // Check Lifespan (for Summons)
             if (this.lifespan && this.summonTime) {
                 if (Date.now() - this.summonTime > this.lifespan) {
@@ -96,6 +98,8 @@
                 map.removeMonsterFromGrid(this);
                 return;
             }
+
+            if (this.ai === 'dummy') return; // Do nothing
 
             // Target Selection
             let target = null;
