@@ -152,6 +152,9 @@
                 case 'dash-attack': // Nansa
                     return this.castDashAttack(source, dx, dy, map, scene, skill);
 
+                case 'area-freeze': // Ice Call
+                    return this.castIceCall(source, map, scene, skill);
+
                 default:
                     return false;
             }
@@ -261,6 +264,25 @@
                         const text = isCrit ? `${damage}!` : `${damage}`;
                         scene.addFloatingText(monster.x, monster.y, text, color);
 
+                        // Apply On-Hit Status (Player Weapon)
+                        if (source === scene.player && source.equipment && source.equipment.weapon && source.equipment.weapon.onHitEffect) {
+                            const eff = source.equipment.weapon.onHitEffect;
+                            if (Math.random() < eff.chance) {
+                                monster.applyStatus(eff.type, eff.duration, eff.power);
+                            }
+                        }
+
+                        // Trigger Equipment Skills (onAttack)
+                        if (source === scene.player && source.triggerEquipmentSkill) {
+                            source.triggerEquipmentSkill('onAttack', {
+                                target: monster,
+                                scene: scene,
+                                map: map,
+                                isCritical: isCrit,
+                                damage: damage
+                            });
+                        }
+
                         if (scene.vfx) scene.vfx.playEffect('hit', monster.x, monster.y);
 
                         if (died) {
@@ -292,6 +314,11 @@
             if (skill.name === 'Fireball') {
                 proj.char = '*';
                 proj.color = '#f80';
+            }
+
+            // Transfer On-Hit Effect from Weapon
+            if (source === scene.player && source.equipment && source.equipment.weapon && source.equipment.weapon.onHitEffect) {
+                proj.onHitEffect = source.equipment.weapon.onHitEffect;
             }
 
             scene.projectiles.push(proj);
@@ -928,6 +955,50 @@
 
             scene.log("전방으로 난사하며 돌진합니다!");
             return true;
+        }
+
+        static castIceCall(source, map, scene, skill) {
+            const range = skill.range || 2;
+            const damage = skill.damage || 20;
+            const freezeDuration = skill.freezeDuration || 2000;
+
+            // 시각 효과: 얼음 파편 확산
+            if (scene.vfx) {
+                scene.vfx.playEffect('ice_burst', source.x, source.y, null, {
+                    range: range
+                });
+            }
+
+            // 로그
+            scene.log("차가운 기운이 퍼집니다!");
+
+            let hitCount = 0;
+
+            // 범위 내 모든 적 동결
+            this.applyAreaDamage(source.x, source.y, range, map, (m) => {
+                if (!SkillSystem.isValidTarget(source, m)) return;
+
+                // 피해
+                const died = m.takeDamage(damage);
+                scene.addFloatingText(m.x, m.y, `${damage}`, '#8ef'); // 하늘색
+
+                // 동결 상태 적용
+                if (!died && m.applyStatus) {
+                    m.applyStatus('frozen', freezeDuration, 0);
+                    // 시각 효과: 개별 적에게 얼음 이펙트
+                    if (scene.vfx) {
+                        scene.vfx.playEffect('freeze', m.x, m.y);
+                    }
+                }
+
+                if (died) {
+                    scene.onMonsterDeath(m);
+                }
+
+                hitCount++;
+            });
+
+            return hitCount > 0;
         }
 
     }

@@ -73,8 +73,8 @@
     window.MugRPG.Data.ShopLists = {
         general_store: ['Potion', 'RecallScroll'],
         weapon_store: ['WoodenSword', 'Shield', 'LeatherArmor'],
-        desert_gear: ['Potion', 'RecallScroll', 'IronSword', 'IronArmor', 'IronShield'],
-        winter_gear: ['Potion', 'RecallScroll', 'SteelSword', 'SteelArmor'], // Placeholder
+        desert_gear: ['Potion', 'Scroll_DesertOutpost', 'IronSword', 'IronArmor', 'IronShield'],
+        winter_gear: ['Potion', 'Scroll_SnowVillage', 'SteelSword', 'SteelArmor'], // Placeholder
         royal_armory: ['MithrilSword', 'MithrilArmor'], // Placeholder
         magic_shop: ['Potion', 'ManaRing', 'MagicStaff']
     };

@@ -40,6 +40,9 @@
             this.isAutoHunting = false;
             this.autoHuntStartPos = null;
             this.autoHuntTimer = 0;
+
+            // Regeneration Tick
+            this.tickTimer = 0;
         }
 
         enter() {
@@ -408,15 +411,8 @@
                 btn.className = "dialogue-btn";
                 btn.innerText = "장착";
                 btn.onclick = () => {
+                    // ItemSystem.equip now handles removing from inventory automatically
                     if (window.MugRPG.ItemSystem.equip(item, this.player)) {
-                        if (item.uid) this.player.inventory = this.player.inventory.filter(i => i.uid !== item.uid);
-                        else {
-                            const slot = this.player.inventory.find(i => i.id === item.id && !i.uid);
-                            if (slot) {
-                                slot.count--;
-                                if (slot.count <= 0) this.player.inventory = this.player.inventory.filter(i => i !== slot);
-                            }
-                        }
                         this.log(`${item.name} 장착함.`);
                         this.updateSidebarUI();
                         this.renderInventoryModal();
@@ -941,7 +937,7 @@
                     </div>
                 </div>
                 <div style="margin-top:20px; text-align:right;">
-                     [Arrow Keys] 이동 | [Space] 선택 | [ESC/I] 닫기
+                     [Arrow Keys] 이동 | [Space] 상세 정보 | [ESC/I] 닫기
                 </div>
              `;
 
@@ -970,6 +966,7 @@
 
                             const isSelected = this.inventoryTab === 'bag' && this.inventorySelection === index;
                             li.style.cssText = `padding:8px; margin-bottom:5px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; ${getSlotStyle(this.inventoryTab === 'bag', isSelected)}`;
+                            li.setAttribute('data-index', index); // Add index for scroll targeting
 
                             li.innerHTML = `
                                 <div>
@@ -986,6 +983,275 @@
                             list.appendChild(li);
                         }
                     });
+                }
+            }
+
+            // No need to update detail panel anymore - using modal instead
+        }
+
+        showItemDetailModal(item) {
+            if (!item) return;
+
+            // State for modal selection: 0 = Action (Use/Equip/Unequip), 1 = Close
+            let modalSelection = 0;
+            const isEquipped = this.inventoryTab === 'equip';
+
+            // Determine action label
+            let actionLabel = "";
+            if (isEquipped) {
+                actionLabel = "장착 해제";
+            } else {
+                if (item.type === 'consumable') actionLabel = "사용";
+                else if (item.type === 'weapon' || item.type === 'equipment') actionLabel = "장착";
+                else actionLabel = "확인";
+            }
+
+            // Create modal overlay
+            const modal = document.createElement('div');
+            modal.id = 'item-detail-modal';
+            modal.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0, 0, 0, 0.9);
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                z-index: 10000;
+            `;
+
+            const updateModalContent = () => {
+                const content = `
+                    <div style="background: #1a1a1a; border: 2px solid #ea4; border-radius: 8px; padding: 30px; max-width: 600px; width: 90%; max-height: 85%; overflow-y: auto; color: #fff; box-shadow: 0 0 20px rgba(234, 170, 68, 0.3);">
+                        <div style="line-height:1.8;">
+                            <!-- Header -->
+                            <div style="font-size:24px; font-weight:bold; color:${item.rarityColor || '#fff'}; margin-bottom:15px; text-align:center;">${item.name}</div>
+                            
+                            <!-- Description -->
+                            ${item.desc ? `<div style="color:#aaa; margin-bottom:15px; font-style:italic; text-align:center; border-bottom:1px solid #444; padding-bottom:15px;">${item.desc}</div>` : ''}
+                            
+                            <!-- Stats -->
+                            ${this.getItemStatsHtml(item)}
+                            
+                            <!-- Equipment Skills -->
+                            ${this.getItemSkillsHtml(item)}
+                            
+                            <!-- On-Hit Effects -->
+                            ${item.onHitEffect ? this.getOnHitEffectsHtml(item.onHitEffect) : ''}
+                            
+                            <!-- Value -->
+                            ${item.value ? `<div style="margin-top:15px; padding-top:15px; border-top:1px solid #444; color:#888; font-size:14px; text-align:center;">가치: ${item.value} 골드</div>` : ''}
+                            
+                            <!-- Buttons -->
+                            <div style="display:flex; justify-content:center; gap:20px; margin-top:30px;">
+                                <div id="modal-btn-0" style="padding:12px 30px; border-radius:4px; font-weight:bold; cursor:pointer; min-width:100px; text-align:center; transition: all 0.2s;
+                                    ${modalSelection === 0 ? 'background:#ea4; color:#000; box-shadow:0 0 10px #ea4;' : 'background:#333; color:#aaa; border:1px solid #444;'}">
+                                    ${actionLabel}
+                                </div>
+                                <div id="modal-btn-1" style="padding:12px 30px; border-radius:4px; font-weight:bold; cursor:pointer; min-width:100px; text-align:center; transition: all 0.2s;
+                                    ${modalSelection === 1 ? 'background:#ea4; color:#000; box-shadow:0 0 10px #ea4;' : 'background:#333; color:#aaa; border:1px solid #444;'}">
+                                    닫기
+                                </div>
+                            </div>
+                            
+                            <div style="margin-top:20px; text-align:center; color:#666; font-size:12px;">
+                                [Arrow Keys] 이동 | [Space/Enter] 선택 | [ESC] 닫기
+                            </div>
+                        </div>
+                    </div>
+                `;
+                modal.innerHTML = content;
+            };
+
+            updateModalContent();
+            document.body.appendChild(modal);
+
+            // Modal Input Handler
+            const handleModalKey = (e) => {
+                e.stopPropagation();
+                e.preventDefault(); // Block main game input and other defaults
+
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    modalSelection = modalSelection === 0 ? 1 : 0;
+                    updateModalContent();
+                } else if (e.key === ' ' || e.key === 'Enter') {
+                    if (modalSelection === 0) {
+                        // Action
+                        this.handleItemModalAction(item, actionLabel);
+                    }
+                    closeModal();
+                } else if (e.key === 'Escape') {
+                    closeModal();
+                }
+            };
+
+            const closeModal = () => {
+                modal.remove();
+                document.removeEventListener('keydown', handleModalKey, true);
+                this.renderInventoryModal(); // Re-render to reflect changes (e.g., count decreased)
+            };
+
+            // Use capture phase to intercept input from main game logic
+            document.addEventListener('keydown', handleModalKey, true);
+        }
+
+        getItemStatsHtml(item) {
+            let html = "";
+            const stats = [];
+
+            // Consumable Effects
+            if (item.type === 'consumable' && item.effect) {
+                let effectDesc = "";
+                if (item.effect === 'heal') effectDesc = `HP 회복: +${item.power}`;
+                else if (item.effect === 'restore_mp') effectDesc = `마나 회복: +${item.power}`;
+                else if (item.effect === 'gold') effectDesc = `골드 획득: +${item.power}`;
+                else if (item.effect === 'teleport_town') effectDesc = "마을로 귀환";
+
+                if (effectDesc) {
+                    html += `<div style="margin-bottom:15px; background:rgba(136,255,136,0.1); padding:15px; border-radius:4px; border:1px solid #4f4;">`;
+                    html += `<div style="font-weight:bold; margin-bottom:8px; color:#fff;">✨ 사용 효과</div>`;
+                    html += `<div style="font-size:16px; color:#8f8;">• ${effectDesc}</div>`;
+                    html += `</div>`;
+                }
+            }
+
+            // Comparison Logic for Equipment
+            let equipped = null;
+            const isEquippedView = this.inventoryTab === 'equip';
+
+            if (!isEquippedView && (item.type === 'weapon' || item.type === 'equipment') && item.slot) {
+                equipped = this.player.equipment[item.slot];
+            }
+
+            const getStatValue = (obj, key) => {
+                if (!obj) return 0;
+                let val = obj[key] || 0;
+                if (obj.stats && obj.stats[key]) val += obj.stats[key];
+                return val;
+            };
+
+            const formatComparison = (key, currentVal) => {
+                if (!equipped) return "";
+                const equippedVal = getStatValue(equipped, key);
+                const diff = currentVal - equippedVal;
+                if (diff === 0) return "";
+
+                const color = diff > 0 ? "#4f4" : "#f44";
+                const sign = diff > 0 ? "+" : "";
+                return ` <span style="color:${color}; font-size:14px;">(${sign}${diff})</span>`;
+            };
+
+            const statFields = [
+                { key: 'atk', label: '공격력' },
+                { key: 'def', label: '방어력' },
+                { key: 'str', label: window.MugRPG.Data.Stats?.str?.name || '힘' },
+                { key: 'dex', label: window.MugRPG.Data.Stats?.dex?.name || '민첩' },
+                { key: 'wis', label: window.MugRPG.Data.Stats?.wis?.name || '지혜' },
+                { key: 'mpBonus', label: '마나' }
+            ];
+
+            statFields.forEach(field => {
+                const val = getStatValue(item, field.key);
+                const equippedVal = getStatValue(equipped, field.key);
+
+                // If the item has the stat OR we are comparing against an item that has it
+                if (val > 0 || (equipped && equippedVal > 0)) {
+                    const compStr = formatComparison(field.key, val);
+                    stats.push(`${field.label}: +${val}${compStr}`);
+                }
+            });
+
+            if (stats.length > 0) {
+                html += `<div style="margin-bottom:15px; color:#8ef; background:rgba(136,238,255,0.1); padding:15px; border-radius:4px;">`;
+                html += `<div style="font-weight:bold; margin-bottom:8px; color:#fff;">📊 능력치</div>`;
+                stats.forEach(stat => {
+                    html += `<div style="font-size:16px;">• ${stat}</div>`;
+                });
+                html += `</div>`;
+            }
+            return html;
+        }
+
+        getItemSkillsHtml(item) {
+            const skillTriggers = ['onAttackSkill', 'onHitSkill', 'onDodgeSkill', 'onKillSkill'];
+            let hasSkills = false;
+            let html = "";
+
+            skillTriggers.forEach(triggerKey => {
+                if (item[triggerKey]) {
+                    if (!hasSkills) {
+                        html += `<div style="margin-bottom:15px; background:rgba(238,170,68,0.15); padding:15px; border-radius:4px; border:1px solid #ea4;">`;
+                        html += `<div style="color:#ea4; font-weight:bold; font-size:18px; margin-bottom:12px;">⚡ 장비 스킬</div>`;
+                        hasSkills = true;
+                    }
+
+                    const trigger = item[triggerKey];
+                    const skill = window.MugRPG.Data.Skills[trigger.skillId];
+                    if (skill) {
+                        const triggerNames = {
+                            'onAttackSkill': '공격 시',
+                            'onHitSkill': '피격 시',
+                            'onDodgeSkill': '회피 시',
+                            'onKillSkill': '처치 시'
+                        };
+
+                        html += `<div style="background:rgba(0,0,0,0.3); padding:12px; border-radius:4px; margin-bottom:10px;">`;
+                        html += `<div style="color:#fff; font-weight:bold; font-size:17px; margin-bottom:8px;">${skill.nameKo || skill.name}</div>`;
+                        html += `<div style="color:#ddd; font-size:14px; line-height:1.6;">`;
+                        html += `<div style="margin-bottom:4px;">🎯 발동: <span style="color:#ea4;">${triggerNames[triggerKey]} ${(trigger.chance * 100).toFixed(0)}% 확률</span></div>`;
+                        html += `<div style="margin-bottom:4px;">⏱️ 쿨다운: <span style="color:#8ef;">${(trigger.cooldown / 1000).toFixed(1)}초</span></div>`;
+                        if (skill.desc) html += `<div style="margin-top:8px; color:#aaa;">💬 ${skill.desc}</div>`;
+                        html += `</div>`;
+                        html += `</div>`;
+                    }
+                }
+            });
+
+            if (hasSkills) html += `</div>`;
+            return html;
+        }
+
+        getOnHitEffectsHtml(onHitEffect) {
+            let html = `<div style="margin-bottom:15px; background:rgba(136,255,136,0.15); padding:15px; border-radius:4px; border:1px solid #8f8;">`;
+            html += `<div style="color:#8f8; font-weight:bold; font-size:18px; margin-bottom:12px;">💀 추가 효과</div>`;
+            html += `<div style="background:rgba(0,0,0,0.3); padding:12px; border-radius:4px;">`;
+            html += `<div style="color:#ddd; font-size:14px;">`;
+            const effectNames = {
+                'poison': '중독',
+                'burn': '화상',
+                'freeze': '동결',
+                'stun': '기절'
+            };
+            html += `${effectNames[onHitEffect.type] || onHitEffect.type} (<span style="color:#8f8;">${(onHitEffect.chance * 100).toFixed(0)}% 확률</span>)`;
+            html += `</div>`;
+            html += `</div>`;
+            html += `</div>`;
+            return html;
+        }
+
+        handleItemModalAction(item, action) {
+            if (action === "사용") {
+                if (window.MugRPG.ItemSystem.use(item, this.player, { scene: this, map: this.map })) {
+                    this.log(`${item.name}을(를) 사용했습니다.`);
+                    this.updateSidebarUI();
+                    this.renderInventoryModal();
+                }
+            } else if (action === "장착") {
+                if (window.MugRPG.ItemSystem.equip(item, this.player)) {
+                    this.log(`${item.name}을(를) 장착했습니다.`);
+                    this.updateSidebarUI();
+                    this.renderInventoryModal();
+                }
+            } else if (action === "장착 해제") {
+                // Find slot
+                let slot = item.slot;
+                if (slot) {
+                    window.MugRPG.ItemSystem.unequip(slot, this.player);
+                    this.log(`${item.name}의 장착을 해제했습니다.`);
+                    this.updateSidebarUI();
+                    this.renderInventoryModal();
                 }
             }
         }
@@ -1010,6 +1276,18 @@
             return `<div id="inv-slot-${index}" class="equip-slot" style="${style}" data-slot="${slotName}" data-index="${index}">
                         ${label}: ${item ? item.name : '없음'}
                     </div>`;
+        }
+
+        attachInventoryEventListeners() {
+            // Attach click listeners to equipment slots
+            const equipSlots = document.querySelectorAll('.equip-slot');
+            equipSlots.forEach((slot, index) => {
+                slot.onclick = () => {
+                    this.inventoryTab = 'equip';
+                    this.inventorySelection = index;
+                    this.renderInventoryModal();
+                };
+            });
         }
 
         handleInventoryInput(event) {
@@ -1041,7 +1319,9 @@
                     if (this.inventorySelection < 0) this.inventorySelection = max;
                 }
                 this.renderInventoryModal();
+                this.scrollToSelectedInventoryItem();
             } else if (event.key === 'ArrowDown') {
+                this.selectedItemForDetail = false; // Reset detail view
                 this.inventorySelection++;
                 if (this.inventoryTab === 'equip') {
                     if (this.inventorySelection >= equipSlots.length) this.inventorySelection = 0;
@@ -1050,31 +1330,51 @@
                     if (this.inventorySelection > max) this.inventorySelection = 0;
                 }
                 this.renderInventoryModal();
+                this.scrollToSelectedInventoryItem();
             } else if (event.key === ' ' || event.key === 'Enter') {
                 if (this.inventoryTab === 'equip') {
+                    // Equipment slot - Show detail
                     const slotName = equipSlots[this.inventorySelection];
-                    if (this.player.equipment[slotName]) {
-                        window.MugRPG.ItemSystem.unequip(slotName, this.player);
-                        this.log(`${slotName} 장비 해제됨.`);
-                        this.updateSidebarUI();
-                        this.renderInventoryModal();
+                    const item = this.player.equipment[slotName];
+                    if (item) {
+                        this.showItemDetailModal(item);
                     } else {
                         this.log("장착된 장비가 없습니다.");
                     }
                 } else {
                     // Bag Item - Show Detail
-                    const item = this.player.inventory[this.inventorySelection];
-                    if (item) {
-                        let displayItem = item;
-                        if (!item.uid) {
-                            const base = window.MugRPG.ItemSystem.get(item.id);
-                            if (base) displayItem = { ...base, ...item };
+                    const invItem = this.player.inventory[this.inventorySelection];
+                    if (invItem) {
+                        let displayItem = invItem;
+                        if (!invItem.uid) {
+                            const base = window.MugRPG.ItemSystem.get(invItem.id);
+                            if (base) displayItem = { ...base, count: invItem.count };
                         }
-                        this.showItemDetail(displayItem);
+                        this.showItemDetailModal(displayItem);
                     }
                 }
             }
         }
+
+        scrollToSelectedInventoryItem() {
+            // Only scroll for bag items, not equipment slots
+            if (this.inventoryTab !== 'bag') return;
+
+            // Find the selected item element
+            const bagList = document.querySelector('.inv-bag-list');
+            if (!bagList) return;
+
+            const selectedItem = bagList.querySelector(`li[data-index="${this.inventorySelection}"]`);
+            if (selectedItem) {
+                // Scroll the selected item into view smoothly
+                selectedItem.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                    inline: 'nearest'
+                });
+            }
+        }
+
         tryInteract() {
             // Priority 1: Check neighbors for NPCs
             const neighbors = [
@@ -1307,7 +1607,28 @@
         }
 
         update(dt) {
+            // Tick System
+            this.tickTimer += dt;
+            const settings = window.MugRPG.Settings;
+            if (settings && this.tickTimer >= settings.TickDuration) {
+                this.tickTimer -= settings.TickDuration;
+                if (this.player) {
+                    const oldHp = this.player.stats.hp;
+                    const oldMp = this.player.stats.mp;
+                    this.player.regenerate();
+
+                    if (this.player.stats.hp !== oldHp || this.player.stats.mp !== oldMp) {
+                        this.updateSidebarUI();
+                    }
+                }
+            }
             if (!this.player || this.isDialogueOpen || this.isInventoryOpen || this.isQuestLogOpen || this.isDungeonListOpen || this.isMerchantOpen) return;
+
+            // Update Buffs
+            if (this.player.updateBuffs) this.player.updateBuffs(dt, this.map, this);
+            this.map.monsters.forEach(m => {
+                if (m.updateBuffs) m.updateBuffs(dt, this.map, this);
+            });
 
             // Auto Path Movement
             if (this.currentPath && this.currentPath.length > 0) {
@@ -1389,6 +1710,14 @@
                     } else {
                         const isDead = hitMonster.takeDamage(p.damage);
                         this.addFloatingText(hitMonster.x, hitMonster.y, `${p.damage}`, '#fff');
+
+                        // Apply Status (Projectiles)
+                        if (p.onHitEffect && hitMonster.applyStatus) {
+                            if (Math.random() < p.onHitEffect.chance) {
+                                hitMonster.applyStatus(p.onHitEffect.type, p.onHitEffect.duration, p.onHitEffect.power);
+                            }
+                        }
+
                         if (this.vfx) this.vfx.playEffect('hit', hitMonster.x, hitMonster.y);
                         this.log(`${hitMonster.name}에게 ${p.damage}의 피해!`);
 
@@ -1507,12 +1836,26 @@
         }
 
         renderFloatingTexts() {
-            if (!this.display) return;
-            const canvas = this.display.getContainer();
-            const ctx = canvas.getContext('2d');
+            const textCanvas = document.getElementById("text-layer-canvas");
+            if (!textCanvas || !this.display) return;
+
+            // Sync Canvas Size to Display Canvas (Scaled x2 for sharpness)
+            const mainCanvas = this.display.getContainer();
+            const rect = mainCanvas.getBoundingClientRect();
+
+            // Ensure high-res internal buffer
+            if (textCanvas.width !== rect.width * 2 || textCanvas.height !== rect.height * 2) {
+                textCanvas.width = rect.width * 2;
+                textCanvas.height = rect.height * 2;
+            }
+
+            const ctx = textCanvas.getContext('2d');
+            ctx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+
             const options = this.display.getOptions();
-            const cellW = canvas.width / options.width;
-            const cellH = canvas.height / options.height;
+            // Calculate scale relative to viewport
+            const cellW = textCanvas.width / this.viewportWidth;
+            const cellH = textCanvas.height / this.viewportHeight;
 
             const cx = this.player.x;
             const cy = this.player.y;
@@ -1520,20 +1863,109 @@
             const startY = cy - Math.floor(this.viewportHeight / 2);
 
             ctx.save();
-            ctx.font = `bold ${options.fontSize}px sans-serif`;
+            // Large font size for high-res canvas (relative to cell height)
+            // Cell Height is roughly 32-40px in high res.
+            const fontSize = Math.floor(cellH * 0.6);
+            ctx.font = `bold ${fontSize}px 'Outfit', sans-serif`;
+
             this.floatingTexts.forEach(ft => {
                 const relX = ft.x - startX;
                 const relY = ft.y - startY;
 
                 if (relX >= -1 && relX <= this.viewportWidth && relY >= -1 && relY <= this.viewportHeight) {
                     const drawX = relX * cellW + cellW / 2;
-                    const drawY = relY * cellH + ft.offsetY + cellH / 2;
+                    const drawY = relY * cellH + ft.offsetY * (cellH / (mainCanvas.height / this.viewportHeight)) + cellH / 2;
+                    // Note on offsetY: ft.offsetY is in pixels relative to original 16px cell? 
+                    // No, floatingText updates -60 pixels. We need to scale that visual movement.
+                    // Let's re-calculate logic:
+                    // FloatingText moves -60px. If we assume "pixel" meant "screen pixel", we should just use proportional.
+                    // Effective scale factor = textCanvas.height / (options.height * options.fontSize) ?
+                    // Simpler: Map movement to cell ratio. 60px is approx 2 tiles (32px * 2).
+                    // So offsetY should be applied relative to cellH.
+
+                    // Re-read FloatingText: offsetY goes 0 to -60. 
+                    // In low-res (height ~400), 60 is 15%.
+                    // In high-res (height ~800), we want same visual distance.
+                    // So we scale the offset by (textCanvas.height / mainCanvas.height) if mainCanvas is logical size.
+                    // But ROT canvas size varies.
+                    // Let's just multiply offset by 2 since we doubled resolution?
+                    // Actually, rect.height is screen size. textCanvas is 2x screen size.
+                    // ft.offsetY was calibrated for... what? It was hardcoded -60.
+                    // If -60 was good for previous view, let's keep it proportional.
+                    // Proportional Offset = (ft.offsetY / 300) * textCanvas.height? (Assuming 300px base height?)
+                    // Let's try explicit scale: offset * (textCanvas.height / 600).
+
+                    // Scale movement based on canvas height (Reference height ~300px base)
+                    const scaleFactor = textCanvas.height / 600;
+                    const scaledOffset = ft.offsetY * scaleFactor;
+
+                    const finalY = (relY * cellH) - (cellH * 0.2) + scaledOffset;
+
+                    // Fade out
+                    let alpha = 1.0;
+                    const progress = ft.currentTime / ft.lifeTime;
+                    if (progress > 0.7) {
+                        alpha = 1.0 - ((progress - 0.7) / 0.3);
+                    }
+                    ctx.globalAlpha = Math.max(0, alpha);
+
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+
+                    // Outline
+                    ctx.lineWidth = 6; // Thicker for high res
+                    ctx.strokeStyle = '#000';
+                    ctx.strokeText(ft.text, drawX, finalY);
 
                     ctx.fillStyle = ft.color;
-                    ctx.globalAlpha = Math.max(0, 1 - (ft.currentTime / ft.lifeTime));
-                    ctx.fillText(ft.text, drawX, drawY);
+                    ctx.fillText(ft.text, drawX, finalY);
                 }
             });
+
+            // 2. Render Status Labels
+            const drawStatus = (entity) => {
+                if (!entity.buffs || entity.buffs.length === 0) return;
+                const ccBuff = entity.buffs.find(b => b.definition.cc);
+                const slowBuff = entity.buffs.find(b => b.definition.id === 'slow');
+
+                let label = null;
+                let color = '#fff';
+
+                if (ccBuff) {
+                    label = ccBuff.definition.label;
+                    color = ccBuff.definition.color;
+                } else if (slowBuff) {
+                    label = slowBuff.definition.label;
+                    color = slowBuff.definition.color;
+                }
+
+                if (label) {
+                    const relX = entity.x - startX;
+                    const relY = entity.y - startY;
+                    if (relX >= -1 && relX <= this.viewportWidth && relY >= -1 && relY <= this.viewportHeight) {
+                        const drawX = relX * cellW + cellW / 2;
+                        const drawY = relY * cellH - (cellH * 0.5);
+
+                        ctx.globalAlpha = 1.0;
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "middle";
+                        ctx.font = `bold ${Math.floor(cellH * 0.4)}px 'Outfit', sans-serif`;
+
+                        ctx.lineWidth = 4;
+                        ctx.strokeStyle = '#000';
+                        ctx.strokeText(label, drawX, drawY);
+
+                        ctx.fillStyle = color;
+                        ctx.fillText(label, drawX, drawY);
+                    }
+                }
+            };
+
+            this.map.monsters.forEach(m => {
+                if (!m.isDead) drawStatus(m);
+            });
+            if (this.player) drawStatus(this.player);
+
             ctx.restore();
         }
 
@@ -1555,10 +1987,15 @@
             logPanel.style.cssText = "position:relative; width:100%; height:150px; background:rgba(0,0,0,0.7); border:1px solid #444; padding:5px; overflow-y:auto; font-size:0.8em; color:#eee; box-sizing:border-box; font-family:'Outfit',monospace; margin-top:5px; flex-shrink:0;";
             logPanel.innerHTML = `<div id="log-content"></div>`;
 
+            const textCanvas = document.createElement("canvas");
+            textCanvas.id = "text-layer-canvas";
+            textCanvas.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10;";
+
             const innerWrapper = document.createElement("div");
             innerWrapper.style.cssText = "display:flex; flex-direction:column; width:fit-content; position:relative;";
 
             innerWrapper.appendChild(canvasContainer);
+            canvasContainer.appendChild(textCanvas); // Append to container to match size
             innerWrapper.appendChild(logPanel);
 
             gameArea.appendChild(innerWrapper);
@@ -1751,10 +2188,14 @@
             this.display = new ROT.Display({
                 width: this.viewportWidth,
                 height: this.viewportHeight,
-                fontSize: 13,
+                width: this.viewportWidth,
+                height: this.viewportHeight,
+                fontSize: 16, // Reverted to 16 for retro feel
                 fontFamily: "'Outfit', monospace",
                 bg: "#050505"
             });
+            // Override options for exact pixel match if needed, but for now relying on canvas context
+            this.display.getContainer().style.imageRendering = "pixelated"; // CSS for sharp pixels
             const container = document.getElementById("game-canvas-container") || document.getElementById("game-container");
             container.appendChild(this.display.getContainer());
 
@@ -1888,6 +2329,10 @@
             this.player.skills[2] = 20; // Skeleton
             this.player.skills[3] = 40; // Execute
 
+            // Give Test Items
+            this.player.addItem(window.MugRPG.Data.Items.RatDagger);
+            this.player.addItem(window.MugRPG.Data.Items.IceSword);
+
             // 3. Spawn Scarecrows
             // Single Scarecrow
             const s1 = new window.MugRPG.Monster(15, 25, 'Scarecrow');
@@ -1905,7 +2350,19 @@
 
         updateDisplay() {
             if (!this.display) return;
-            this.display.clear();
+            // Clear usually handled by overwriting, but we can full clear
+            // this.display.clear(); // Removing full clear to prevent flicker if we overwrite
+
+            const canvas = this.display.getContainer();
+            const ctx = canvas.getContext('2d');
+            const options = this.display.getOptions();
+            // Calculate Cell Size based on actual canvas dimensions
+            const cellW = canvas.width / options.width;
+            const cellH = canvas.height / options.height;
+
+            // Clear Canvas for Sprite Layering
+            ctx.fillStyle = options.bg;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             const cx = this.player.x;
             const cy = this.player.y;
@@ -1918,47 +2375,162 @@
                     const mapY = startY + y;
 
                     if (mapX >= 0 && mapX < this.map.width && mapY >= 0 && mapY < this.map.height) {
-                        const vfxColor = this.vfx ? this.vfx.getColorAt(mapX, mapY) : null;
-                        let bg = vfxColor || "black";
-
                         const tile = this.map.getTile(mapX, mapY);
 
-                        // Custom BG for Terrain
-                        if (bg === "black" && tile && tile.backColor) {
-                            bg = tile.backColor;
-                        }
-
+                        // 1. Draw Background / Tile
                         if (tile) {
-                            this.display.draw(x, y, tile.char, tile.color, bg);
-                        }
+                            const vfxColor = this.vfx ? this.vfx.getColorAt(mapX, mapY) : null;
+                            const bg = vfxColor || tile.backColor || "black";
 
-                        // Projectiles (small N, linear is ok)
-                        const proj = this.projectiles.find(p => p.x === mapX && p.y === mapY);
-                        if (proj) {
-                            this.display.draw(x, y, proj.char, proj.color, bg);
-                        }
-
-                        // NPCs
-                        if (this.map.npcs) {
-                            const npc = this.map.npcs.find(n => n.x === mapX && n.y === mapY);
-                            if (npc) {
-                                this.display.draw(x, y, npc.char, npc.color, bg);
+                            // Try Sprite
+                            if (this.drawSprite(ctx, x, y, tile, cellW, cellH, mapX, mapY)) {
+                                // Sprite Drawn
+                            } else {
+                                // Fallback ASCII
+                                this.display.draw(x, y, tile.char, tile.color, bg);
                             }
                         }
 
-                        // Render Monster (Optimized: O(1) lookup)
-                        const monster = this.map.getMonsterAt(mapX, mapY);
-                        if (monster && !monster.isDead) {
-                            const charColor = monster.flashTimer > 0 ? '#FFFFFF' : monster.color;
-                            this.display.draw(x, y, monster.char, charColor, bg);
+                        // 2. Items / Projectiles / Objects
+                        const proj = this.projectiles.find(p => p.x === mapX && p.y === mapY);
+                        if (proj) {
+                            if (!this.drawSprite(ctx, x, y, proj, cellW, cellH, mapX, mapY)) {
+                                this.display.draw(x, y, proj.char, proj.color, null);
+                            }
                         }
 
+                        // 3. NPCs
+                        if (this.map.npcs) {
+                            const npc = this.map.npcs.find(n => n.x === mapX && n.y === mapY);
+                            if (npc) {
+                                if (!this.drawSprite(ctx, x, y, npc, cellW, cellH, mapX, mapY)) {
+                                    this.display.draw(x, y, npc.char, npc.color, null);
+                                }
+                            }
+                        }
+
+                        // 4. Monsters
+                        const monster = this.map.getMonsterAt(mapX, mapY);
+                        if (monster && !monster.isDead) {
+                            if (!this.drawSprite(ctx, x, y, monster, cellW, cellH, mapX, mapY)) {
+                                const charColor = monster.flashTimer > 0 ? '#FFFFFF' : monster.color;
+                                this.display.draw(x, y, monster.char, charColor, null);
+                            }
+                        }
+
+                        // 5. Player
                         if (mapX === this.player.x && mapY === this.player.y) {
-                            this.display.draw(x, y, this.player.char, this.player.color, bg);
+                            if (!this.drawSprite(ctx, x, y, this.player, cellW, cellH, mapX, mapY)) {
+                                this.display.draw(x, y, this.player.char, this.player.color, null);
+                            }
                         }
                     }
                 }
             }
+        }
+
+        getSpriteDef(entity) {
+            if (!window.MugRPG.Data.Resources || !window.MugRPG.Data.Resources.sprites) return null;
+            // Resolve Key: Try ID, then Name, then Type
+            const keys = [entity.id, entity.originalType, entity.name, entity.type]; // e.g. 'Player', 'Warrior'
+            // Special case for Player: Check Subclass or Class
+            if (entity instanceof window.MugRPG.Player) {
+                keys.unshift(entity.subclass);
+                keys.unshift(entity.playerClass); // 'Warrior'
+                keys.unshift('Player');
+            }
+
+            for (let k of keys) {
+                if (k && window.MugRPG.Data.Resources.sprites[k]) {
+                    return window.MugRPG.Data.Resources.sprites[k];
+                }
+            }
+            return null;
+        }
+
+        drawSprite(ctx, vx, vy, entity, cellW, cellH, mapX, mapY) {
+            const def = this.getSpriteDef(entity);
+            if (!def) return false;
+
+            const sheetEntry = window.MugRPG.Data.Resources.sheets[def.sheet];
+            const img = window.MugRPG.ImageLoader.get(def.sheet);
+            if (!img) return false;
+
+            // Determine Animation Frame
+            let animKey = 'idle_down';
+
+            // Animation State Logic
+            // Need to track 'facing' and 'moving'
+            // Entities need a 'facing' prop: {x, y}
+            // And maybe a timestamp for animation
+
+            let facing = entity.facing || { x: 0, y: 1 };
+            let dir = 'down';
+            if (facing.x < 0) dir = 'left';
+            else if (facing.x > 0) dir = 'right'; // Will mirror left
+            else if (facing.y < 0) dir = 'up';
+            else if (facing.y > 0) dir = 'down';
+
+            // Check move state (heuristic: if simple entity, just idle?)
+            // For now, simplify to idle unless we track movement
+            // Player has 'facing', Monsters usually just move.
+            // Let's assume IDLE for now unless we implement move state tracking.
+            const action = 'idle';
+
+            // Construct Key
+            let key = `${action}_${dir}`;
+            let mirror = false;
+
+            // Handle Right Mirroring
+            if (dir === 'right' && !def.anims[key]) {
+                key = `${action}_left`;
+                mirror = true;
+            }
+
+            if (!def.anims[key]) {
+                // Fallback
+                key = 'idle_down';
+                if (!def.anims[key] && def.anims['idle']) key = 'idle'; // Simplest
+            }
+
+            const frames = def.anims[key];
+            if (!frames || frames.length === 0) return false;
+
+            // Frame Timing
+            const now = Date.now();
+            const speed = def.speed || 500;
+            const frameIdx = Math.floor(now / speed) % frames.length;
+            const tileIdx = frames[frameIdx];
+
+            // Calculate Source Rect
+            // Assume Sheet is Grid of 8x8 (or def.width x def.height)
+            const tw = def.width || window.MugRPG.Data.Resources.meta.tileSize || 8;
+            const th = def.height || window.MugRPG.Data.Resources.meta.tileSize || 8;
+
+            // Sheet columns? Assume sheet width / tile width
+            const cols = Math.floor(img.width / tw);
+            const sx = (tileIdx % cols) * tw;
+            const sy = Math.floor(tileIdx / cols) * th;
+
+            // Destination
+            const dx = vx * cellW;
+            const dy = vy * cellH;
+
+            // Draw
+            ctx.save();
+            // Anti-aliasing off handled by CSS
+            ctx.imageSmoothingEnabled = false;
+
+            if (mirror) {
+                ctx.translate(dx + cellW, dy);
+                ctx.scale(-1, 1);
+                ctx.drawImage(img, sx, sy, tw, th, 0, 0, cellW, cellH);
+            } else {
+                ctx.drawImage(img, sx, sy, tw, th, dx, dy, cellW, cellH);
+            }
+
+            ctx.restore();
+            return true;
         }
 
         onMonsterDeath(monster) {

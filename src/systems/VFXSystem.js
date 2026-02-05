@@ -36,6 +36,8 @@
             if (type === 'cone') config.msPerFrame = 80;
             if (type === 'trail') config.msPerFrame = 50;
             if (type === 'whirlwind') config.msPerFrame = 30; // Very fast spin (8 frames * 30ms = 240ms total)
+            if (type === 'ice_burst') config.msPerFrame = 60;
+            if (type === 'freeze') config.msPerFrame = 100;
 
             const eff = new AnimatedEffect(type, x, y, safeDir, config);
             this.effects.push(eff);
@@ -67,6 +69,8 @@
                         case 'whirlwind': maxFrames = 8; break;
                         case 'meteor': maxFrames = 6; break;
                         case 'thunder': maxFrames = 5; break;
+                        case 'ice_burst': maxFrames = 8; break;
+                        case 'freeze': maxFrames = 4; break;
                     }
                     if (eff.currentFrame >= maxFrames) {
                         eff.isFinished = true;
@@ -265,6 +269,65 @@
 
             if (eff.type === 'hit') {
                 data.push({ x: eff.x, y: eff.y, color: 'rgba(255, 255, 255, 0.8)' });
+            }
+
+            if (eff.type === 'ice_burst') {
+                const range = eff.config.range || 2;
+                const cx = eff.x;
+                const cy = eff.y;
+                const frame = eff.currentFrame;
+
+                if (frame < 2) {
+                    // 중심 밝은 파란색
+                    data.push({ x: cx, y: cy, color: '#aef' });
+                    this.getNeighbors(cx, cy, 1).forEach(n => {
+                        data.push({ x: n.x, y: n.y, color: 'rgba(100, 200, 255, 0.3)' });
+                    });
+                } else if (frame < 5) {
+                    // 링 1 확산
+                    const alpha = 1 - ((frame - 2) / 3);
+                    this.getNeighbors(cx, cy, 1).forEach(n => {
+                        data.push({ x: n.x, y: n.y, color: `rgba(150, 220, 255, ${alpha})` });
+                    });
+                    // 얼음 파편 (랜덤 위치)
+                    if (Math.random() > 0.5) {
+                        const rx = cx + (Math.random() > 0.5 ? 1 : -1);
+                        const ry = cy + (Math.random() > 0.5 ? 1 : -1);
+                        data.push({ x: rx, y: ry, color: '#fff' });
+                    }
+                } else {
+                    // 링 2 확산
+                    const alpha = 1 - ((frame - 5) / 3);
+                    this.getNeighbors(cx, cy, 2).forEach(n => {
+                        const dist = Math.abs(n.x - cx) + Math.abs(n.y - cy);
+                        if (dist > 1) { // 외곽 링만
+                            data.push({ x: n.x, y: n.y, color: `rgba(100, 200, 255, ${alpha * 0.6})` });
+                        }
+                    });
+                }
+                return data;
+            }
+
+            if (eff.type === 'freeze') {
+                const frame = eff.currentFrame;
+
+                // 얼음 결정 형성 애니메이션
+                if (frame === 0) {
+                    // 중심점
+                    data.push({ x: eff.x, y: eff.y, color: '#8ef' });
+                } else if (frame === 1) {
+                    // 십자 형태
+                    data.push({ x: eff.x, y: eff.y, color: '#aef' });
+                    data.push({ x: eff.x + 1, y: eff.y, color: 'rgba(150, 220, 255, 0.5)' });
+                    data.push({ x: eff.x - 1, y: eff.y, color: 'rgba(150, 220, 255, 0.5)' });
+                    data.push({ x: eff.x, y: eff.y + 1, color: 'rgba(150, 220, 255, 0.5)' });
+                    data.push({ x: eff.x, y: eff.y - 1, color: 'rgba(150, 220, 255, 0.5)' });
+                } else {
+                    // 페이드 아웃
+                    const alpha = 1 - ((frame - 2) / 2);
+                    data.push({ x: eff.x, y: eff.y, color: `rgba(170, 230, 255, ${alpha})` });
+                }
+                return data;
             }
 
             return data;

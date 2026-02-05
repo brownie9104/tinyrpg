@@ -53,6 +53,19 @@
         100: { name: '몬스터 베기', type: 'melee', damage: 0, cooldown: 1000, isMonster: true }, // damage = 0 means uses base atk
         101: { name: '몬스터 사격', type: 'projectile', damage: 0, cooldown: 2000, isMonster: true },
 
+        // Equipment Skills (60-99)
+        60: {
+            name: 'Ice Call',
+            nameKo: '얼음 소환',
+            type: 'area-freeze',
+            damage: 20,
+            range: 2,
+            freezeDuration: 2000,
+            cooldown: 0,
+            isEquipmentSkill: true,
+            desc: "주변 2범위의 적을 얼리고 피해를 입힙니다."
+        },
+
         // Boss Skills
         200: { name: '킹 슬라임 점프', type: 'area-self-large', damage: 150, cooldown: 8000, isMonster: true }, // Large AOE
         201: { name: '쥐 떼의 분노', type: 'buff', damage: 0, cooldown: 15000, duration: 8000, isMonster: true } // Atk Speed Buff logic needs implementation in Monster.js? Or generic buff?

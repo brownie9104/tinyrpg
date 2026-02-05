@@ -51,7 +51,10 @@ window.Game = {
 window.onload = () => {
     if (window.ROT) {
         console.log("Rot.js loaded");
-        window.Game.init();
+        // Load Assets first
+        window.MugRPG.ImageLoader.loadAll(() => {
+            window.Game.init();
+        });
     } else {
         console.error("Rot.js not loaded");
     }

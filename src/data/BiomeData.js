@@ -116,7 +116,7 @@
             id: "WolfRock",
             name: "늑대 바위",
             type: "field_area",
-            recommendedLevel: 12,
+            recommendedLevel: 8,
             tiles: {
                 floor: { type: 'rocky_floor', char: '.', color: '#777', blocked: false, biome: 'wolf_rock' },
                 wall: { type: 'rock', char: '^', color: '#555', blocked: true, biome: 'wolf_rock' }
@@ -126,7 +126,7 @@
             ],
             monsterProps: { respawnMultiplier: 3 },
             features: ["chest"],
-            placement: { terrain: "mountain", count: 1, radius: 5 }
+            placement: { terrain: "plains", count: 1, radius: 5 }
         },
         OrcStronghold: {
             id: "OrcStronghold",
@@ -178,7 +178,7 @@
             ],
             monsterProps: { respawnMultiplier: 2 },
             features: ["chest"],
-            placement: { terrain: "snow", count: 2, radius: 10 }
+            placement: { terrain: "any", count: 2, radius: 10 }
         },
         Desert: {
             id: "Desert",
@@ -195,7 +195,7 @@
             ],
             monsterProps: { respawnMultiplier: 2 },
             features: ["chest"],
-            placement: { terrain: "sand", count: 3, radius: 10 }
+            placement: { terrain: "desert", count: 3, radius: 10 }
         },
         Volcano: {
             id: "Volcano",

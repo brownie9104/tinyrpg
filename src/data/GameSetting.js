@@ -6,6 +6,11 @@
         MonsterHpMultiplier: 2.5,
         MonsterAtkMultiplier: 1.5,
 
+        // Regeneration System
+        TickDuration: 3000, // 3 seconds per tick
+        BaseHpRegen: 0.05, // 5% per tick
+        BaseMpRegen: 0.03, // 3% per tick
+
         // Player Stat Scaling (Per 1 Stat Point)
         StatScalings: {
             Str: { Atk: 2, MaxHp: 2 },

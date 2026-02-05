@@ -57,13 +57,15 @@
         }
 
         static use(item, player, context = {}) {
+            let success = false;
+
             if (item.type === 'consumable') {
                 if (item.effect === 'heal') {
                     player.stats.hp = Math.min(player.stats.hp + item.power, player.stats.maxHp);
-                    return true; // Used
+                    success = true;
                 } else if (item.effect === 'restore_mp') {
                     player.stats.mp = Math.min(player.stats.mp + item.power, player.stats.maxMp);
-                    return true;
+                    success = true;
                 } else if (item.effect === 'teleport_town') {
                     if (context && context.map) {
                         // Check if in Dungeon
@@ -105,21 +107,42 @@
                                     window.Game.sceneManager.currentScene.vfx.playEffect('levelup', player.x, player.y);
                                 }
                             }
-                            return true;
+                            success = true;
                         } else {
                             if (window.Game && window.Game.sceneManager && window.Game.sceneManager.currentScene) {
                                 window.Game.sceneManager.currentScene.log("이동할 마을을 찾을 수 없습니다.");
                             }
                         }
                     }
+                } else if (item.effect === 'gold') {
+                    // Gold Pouch Effect
+                    const goldAmount = item.power || 50;
+                    player.gold += goldAmount;
+                    if (context && context.scene) {
+                        context.scene.log(`${goldAmount} 골드를 획득했습니다!`);
+                    }
+                    success = true;
                 }
             } else if (item.type === 'weapon' || item.type === 'equipment') {
-                return ItemSystem.equip(item, player);
+                success = ItemSystem.equip(item, player);
             }
-            return false;
+
+            // Decrement item count if success and it's a consumable from inventory
+            if (success && item.type === 'consumable') {
+                const index = player.inventory.findIndex(inv => inv.id === item.id);
+                if (index !== -1) {
+                    if (player.inventory[index].count > 1) {
+                        player.inventory[index].count--;
+                    } else {
+                        player.inventory.splice(index, 1);
+                    }
+                }
+            }
+
+            return success;
         }
 
-        static equip(item, player) {
+        static equip(item, player, inventoryIndex = -1) {
             const slot = item.slot;
             if (!slot || !player.equipment) return false;
 
@@ -128,14 +151,25 @@
                 ItemSystem.unequip(slot, player);
             }
 
+            // Remove from inventory if it came from there
+            // For unique items (uid exists), find and remove the exact instance
+            if (item.uid) {
+                const index = player.inventory.findIndex(invItem => invItem.uid === item.uid);
+                if (index !== -1) {
+                    player.inventory.splice(index, 1);
+                }
+            } else if (inventoryIndex >= 0 && inventoryIndex < player.inventory.length) {
+                // For stackable items or when index is provided
+                const invItem = player.inventory[inventoryIndex];
+                if (invItem.count && invItem.count > 1) {
+                    invItem.count--;
+                } else {
+                    player.inventory.splice(inventoryIndex, 1);
+                }
+            }
+
             // Equip new
             player.equipment[slot] = item;
-
-            // Apply Stats
-            if (item.atk) { /* Add atk logic if we had stats object details */ }
-            if (item.def) { /* Add def logic */ }
-            // For now, simpler: we just store it. Stats calculation should sum equipment?
-            // Or apply permanent mod? Summing is safer.
 
             return true;
         }
@@ -147,11 +181,19 @@
             // Remove from slot
             player.equipment[slot] = null;
 
-            // Return to inventory
-            // Check if exists in inventory (stackable?)
-            const invSlot = player.inventory.find(s => s.id === item.id);
-            if (invSlot) invSlot.count++;
-            else player.inventory.push({ id: item.id, count: 1 });
+            // Return to inventory - add the exact item instance back
+            // For unique items (with uid), add the whole item object
+            if (item.uid) {
+                player.inventory.push(item);
+            } else {
+                // For non-unique items (shouldn't happen with current system, but safe fallback)
+                const invSlot = player.inventory.find(s => s.id === item.id);
+                if (invSlot && invSlot.count) {
+                    invSlot.count++;
+                } else {
+                    player.inventory.push({ ...item, count: 1 });
+                }
+            }
         }
     }
 

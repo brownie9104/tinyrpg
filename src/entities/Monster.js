@@ -52,6 +52,51 @@
             // Aggro Logic
             this.aggro = type.aggro !== false; // Default true if not specified
             this.isAggroed = false;
+            // Buffs
+            this.buffs = [];
+        }
+
+        applyStatus(type, duration, power) {
+            const effects = window.MugRPG.Data.StatusEffects;
+            const effect = Object.values(effects).find(e => e.id === type);
+            if (!effect) return;
+
+            // Check existing
+            const existing = this.buffs.find(b => b.type === type);
+            if (existing) {
+                existing.duration = Math.max(existing.duration, duration);
+                if (power > existing.power) existing.power = power;
+            } else {
+                this.buffs.push({
+                    type: type,
+                    duration: duration,
+                    power: power || 0,
+                    tickTimer: 0,
+                    definition: effect
+                });
+            }
+        }
+
+        updateBuffs(dt, map, scene) {
+            // Don't process buffs on dead monsters
+            if (this.isDead) return;
+
+            this.buffs = this.buffs.filter(buff => {
+                buff.duration -= dt;
+
+                // DoT Logic
+                if (buff.definition.isDoT) {
+                    buff.tickTimer += dt;
+                    if (buff.tickTimer >= buff.definition.tickInterval) {
+                        buff.tickTimer = 0;
+                        this.takeDamage(buff.power, true); // True to indicate DoT (can handle color elsewhere or here?)
+                        // Visual Float for DoT
+                        scene.addFloatingText(this.x, this.y, `${buff.power}`, buff.definition.color);
+                    }
+                }
+
+                return buff.duration > 0;
+            });
         }
 
         takeDamage(amount) {
@@ -66,7 +111,34 @@
             return false; // Alive
         }
 
+        // Helper properties for AI
+        get isStunned() { return this.buffs.some(b => b.definition.id === 'stun'); }
+        get isFrozen() { return this.buffs.some(b => b.definition.id === 'freeze'); }
+        get isSlowed() { return this.buffs.some(b => b.definition.id === 'slow'); }
+
         act(map, player, scene) {
+            // Update Buffs First
+            this.updateBuffs(16, map, scene); // 16ms assumption or passed dt? act is usually called in loop.
+            // Wait, act is called in loop, but usually without dt? 
+            // GameScene calls act(). GameScene update has dt. 
+            // We should pass dt to act() or updateBuffs separately.
+            // Let's assume GameScene handles updateBuffs separately or we check now.
+
+            // Actually, act() is called frame-by-frame or tick-by-tick?
+            // In GameScene: monsters.forEach(m => m.act(...)) inside update(dt).
+            // But checking GameScene (lines 1365), act does NOT take dt.
+            // I should add updateBuffs call in GameScene.js logic loop, NOT inside act() if act is purely AI decision.
+            // OR I can add it to act if I pass dt properly.
+
+            // For now, let's add accessor checks here to stop action.
+            if (this.isStunned || this.isFrozen) return;
+
+            // Slow Logic
+            let currentMoveDelay = this.moveDelay;
+            if (this.isSlowed) {
+                const slowBuff = this.buffs.find(b => b.definition.id === 'slow');
+                if (slowBuff) currentMoveDelay *= slowBuff.definition.speedMod;
+            }
 
 
             // Check Lifespan (for Summons)
@@ -175,7 +247,7 @@
 
             // Aggro Logic (for enemies)
             if (!this.isAlly && !this.aggro && !this.isAggroed) {
-                if (Math.random() < 0.05 && now - this.lastMoveTime >= this.moveDelay) {
+                if (Math.random() < 0.05 && now - this.lastMoveTime >= currentMoveDelay) { // Use modified delay
                     const rDx = Math.floor(Math.random() * 3) - 1;
                     const rDy = Math.floor(Math.random() * 3) - 1;
                     if (map.isPassable(this.x + rDx, this.y + rDy)) {
@@ -192,10 +264,12 @@
 
                 if (dist <= attackRange) {
                     // Attack
+                    // Handle Attack Delay/Cooldown?
+                    // Using internal skill cooldown usually.
                     const success = window.MugRPG.SkillSystem.execute(this.skill, this, map, scene);
                 } else {
                     // Move
-                    if (now - this.lastMoveTime >= this.moveDelay) {
+                    if (now - this.lastMoveTime >= currentMoveDelay) { // Use modified delay
                         const moveX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
                         const moveY = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
 

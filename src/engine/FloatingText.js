@@ -6,7 +6,7 @@
             this.text = text;
             this.color = color || '#fff';
 
-            this.lifeTime = 1000; // ms
+            this.lifeTime = 2000; // ms (Increased from 1000)
             this.currentTime = 0;
             this.offsetY = 0; // Pixel offset
         }

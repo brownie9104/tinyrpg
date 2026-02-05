@@ -28,6 +28,8 @@
             this.inventory = [{ id: 'potion', count: 3 }]; // Start with potions
             this.quests = []; // Active quests
             this.lastKilledMonster = null; // Track last killed for Revive skill
+            this.buffs = []; // Status Effects
+            this.equipmentSkillCooldowns = {}; // Equipment skill cooldowns
 
             // Story
             this.storyStep = 1;
@@ -83,14 +85,23 @@
         getDerivedStats() {
             // Base Stats
             let { str, dex, wis } = this.stats;
-            // Add Equipment Bonus (simple sum for now if we add stats to items later)
-            // For now, items have fixed values in ItemSystem, but we'll assume item object has them if we refactor.
-            // Let's iterate equipment slots
+            // Add Equipment Bonus
+            // Items can have stats in two ways:
+            // 1. Direct properties (e.g., dex: 10 on RatDagger)
+            // 2. In a stats object (e.g., stats.dex from random generation)
             Object.values(this.equipment).forEach(item => {
-                if (item && item.stats) {
-                    if (item.stats.str) str += item.stats.str;
-                    if (item.stats.dex) dex += item.stats.dex;
-                    if (item.stats.wis) wis += item.stats.wis;
+                if (item) {
+                    // Check direct properties first
+                    if (item.str) str += item.str;
+                    if (item.dex) dex += item.dex;
+                    if (item.wis) wis += item.wis;
+
+                    // Then check stats object
+                    if (item.stats) {
+                        if (item.stats.str) str += item.stats.str;
+                        if (item.stats.dex) dex += item.stats.dex;
+                        if (item.stats.wis) wis += item.stats.wis;
+                    }
                 }
             });
 
@@ -219,7 +230,53 @@
             });
         }
 
+        applyStatus(type, duration, power) {
+            const effects = window.MugRPG.Data.StatusEffects;
+            const effect = Object.values(effects).find(e => e.id === type);
+            if (!effect) return;
+
+            // Check existing
+            const existing = this.buffs.find(b => b.type === type);
+            if (existing) {
+                existing.duration = Math.max(existing.duration, duration);
+                if (power > existing.power) existing.power = power;
+            } else {
+                this.buffs.push({
+                    type: type,
+                    duration: duration,
+                    power: power || 0,
+                    tickTimer: 0,
+                    definition: effect
+                });
+            }
+        }
+
+        updateBuffs(dt, map, scene) {
+            this.buffs = this.buffs.filter(buff => {
+                buff.duration -= dt;
+
+                // DoT Logic
+                if (buff.definition.isDoT) {
+                    buff.tickTimer += dt;
+                    if (buff.tickTimer >= buff.definition.tickInterval) {
+                        buff.tickTimer = 0;
+                        this.takeDamage(buff.power, true);
+                        // Visual Float for DoT
+                        scene.addFloatingText(this.x, this.y, `-${buff.power}`, buff.definition.color);
+                    }
+                }
+
+                return buff.duration > 0;
+            });
+        }
+
+        get isStunned() { return this.buffs.some(b => b.definition.id === 'stun'); }
+        get isFrozen() { return this.buffs.some(b => b.definition.id === 'freeze'); }
+        get isSlowed() { return this.buffs.some(b => b.definition.id === 'slow'); }
+
         move(dx, dy, map) {
+            if (this.isStunned || this.isFrozen) return false;
+
             // Update facing
             if (dx > 0) this.facing = { x: 1, y: 0 };
             else if (dx < 0) this.facing = { x: -1, y: 0 };
@@ -236,13 +293,122 @@
             }
             return false;
         }
-        takeDamage(amount) {
+
+        takeDamage(amount, isDoT = false) {
             // Apply Defense?
             const stats = this.getDerivedStats();
-            const damage = Math.max(1, amount - Math.floor(stats.def / 2)); // Simple defense formula
+            let damage = amount;
+            if (!isDoT) {
+                damage = Math.max(1, amount - Math.floor(stats.def / 2));
+            }
             this.stats.hp -= damage;
             if (this.stats.hp < 0) this.stats.hp = 0;
             return damage;
+        }
+
+        regenerate() {
+            const settings = window.MugRPG.Settings;
+            if (!settings) return;
+
+            // Health Regen (5% of MAX HP)
+            const hpRegen = Math.floor(this.stats.maxHp * settings.BaseHpRegen);
+            if (hpRegen > 0 && this.stats.hp < this.stats.maxHp) {
+                this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + hpRegen);
+            }
+
+            // Mana Regen (3% of MAX MP)
+            const mpRegen = Math.floor(this.stats.maxMp * settings.BaseMpRegen);
+            if (mpRegen > 0 && this.stats.mp < this.stats.maxMp) {
+                this.stats.mp = Math.min(this.stats.maxMp, this.stats.mp + mpRegen);
+            }
+        }
+
+        // Equipment Skill Trigger System
+        triggerEquipmentSkill(triggerType, context) {
+            const triggerKey = triggerType + 'Skill';
+            const now = Date.now();
+
+            // 모든 장착 장비 확인
+            for (let slotName in this.equipment) {
+                const item = this.equipment[slotName];
+                if (!item || !item[triggerKey]) continue;
+
+                const trigger = item[triggerKey];
+                const cooldownKey = `${item.id}_${triggerType}`;
+
+                // 쿨다운 체크
+                if (this.equipmentSkillCooldowns[cooldownKey]) {
+                    if (this.equipmentSkillCooldowns[cooldownKey] > now) {
+                        continue; // 쿨다운 중
+                    }
+                }
+
+                // 확률 체크
+                if (Math.random() > trigger.chance) continue;
+
+                // 조건 체크 (선택적)
+                if (trigger.condition) {
+                    if (!this.checkTriggerCondition(trigger.condition, context)) {
+                        continue;
+                    }
+                }
+
+                // 스킬 발동!
+                const success = this.useEquipmentSkill(trigger, context);
+
+                if (success) {
+                    // 쿨다운 설정
+                    this.equipmentSkillCooldowns[cooldownKey] = now + trigger.cooldown;
+
+                    // 시각적 피드백
+                    if (trigger.message && context.scene) {
+                        context.scene.log(trigger.message);
+                    }
+                }
+            }
+        }
+
+        checkTriggerCondition(condition, context) {
+            // HP 조건
+            if (condition.selfHpBelow) {
+                if (this.stats.hp / this.stats.maxHp > condition.selfHpBelow) {
+                    return false;
+                }
+            }
+
+            if (condition.targetHpBelow && context.target) {
+                if (context.target.hp / context.target.maxHp > condition.targetHpBelow) {
+                    return false;
+                }
+            }
+
+            // 크리티컬 조건
+            if (condition.criticalOnly && !context.isCritical) {
+                return false;
+            }
+
+            // 피해량 조건
+            if (condition.damageAbove && context.damage < condition.damageAbove) {
+                return false;
+            }
+
+            return true;
+        }
+
+        useEquipmentSkill(trigger, context) {
+            const skill = window.MugRPG.Data.Skills[trigger.skillId];
+            if (!skill) return false;
+
+            // SkillSystem을 통해 스킬 실행
+            const SkillSystem = window.MugRPG.SkillSystem;
+            if (!SkillSystem) return false;
+
+            return SkillSystem.execute(
+                trigger.skillId,
+                this,
+                context.map,
+                context.scene
+            );
         }
     }
 
